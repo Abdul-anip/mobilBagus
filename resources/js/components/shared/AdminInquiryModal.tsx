@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
-import { usePage } from '@inertiajs/react';
+import type { FormEvent } from 'react';
+import { useEffect } from 'react';
+import { useForm, usePage } from '@inertiajs/react';
 import { Send } from 'lucide-react';
-import { toast } from 'sonner';
 import { buildWhatsAppMessage } from '../../lib/format';
-import { notifyAdminDevice } from '../../lib/pwa';
 import type { InertiaSharedProps, PublicVehicle } from '../../types/showroom';
 import { Button, Input, Modal, Textarea } from '../ui/primitives';
 
@@ -11,67 +10,56 @@ interface AdminInquiryModalProps {
   open: boolean;
   onClose: () => void;
   vehicle?: PublicVehicle | null;
-  onSubmitInquiry?: (payload: {
-    customerName: string;
-    phone: string;
-    vehicleId?: string;
-    vehicleLabel: string;
-    notes: string;
-  }) => void;
 }
 
-export function AdminInquiryModal({ open, onClose, vehicle, onSubmitInquiry }: AdminInquiryModalProps) {
+interface InquiryFormData {
+  customer_name: string;
+  phone: string;
+  vehicle_id: number | null;
+  source: 'Website WA';
+  notes: string;
+}
+
+export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalProps) {
   const { settings } = usePage<InertiaSharedProps>().props;
-  const [customerName, setCustomerName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [message, setMessage] = useState('');
 
   const vehicleLabel = vehicle
     ? `${vehicle.brand} ${vehicle.model} ${vehicle.variant} (${vehicle.year})`
     : 'Konsultasi Umum Showroom';
 
+  const defaultNotes = vehicle
+    ? buildWhatsAppMessage(vehicle, undefined, settings.whatsappNumber).message
+    : `Halo ${settings.picName} (${settings.brandName}), saya ingin konsultasi mengenai unit mobil bekas yang tersedia.`;
+
+  const { data, setData, post, processing, errors, reset, clearErrors } = useForm<InquiryFormData>({
+    customer_name: '',
+    phone: '',
+    vehicle_id: vehicle ? Number(vehicle.id) : null,
+    source: 'Website WA',
+    notes: defaultNotes,
+  });
+
   useEffect(() => {
     if (!open) return;
-    if (vehicle) {
-      setMessage(buildWhatsAppMessage(vehicle, undefined, settings.whatsappNumber).message);
-    } else {
-      setMessage(
-        `Halo ${settings.picName} (${settings.brandName}), saya ingin konsultasi mengenai unit mobil bekas yang tersedia.`,
-      );
-    }
-  }, [open, vehicle, settings.brandName, settings.picName, settings.whatsappNumber]);
+    clearErrors();
+    setData((prev) => ({
+      ...prev,
+      vehicle_id: vehicle ? Number(vehicle.id) : null,
+      source: 'Website WA',
+      notes: defaultNotes,
+    }));
+  }, [open, vehicle?.id, defaultNotes]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const cleanName = customerName.trim();
-    const cleanPhone = phone.trim();
-    const cleanMessage = message.trim();
-    if (!cleanName || !cleanPhone) return;
-
-    if (onSubmitInquiry) {
-      onSubmitInquiry({
-        customerName: cleanName,
-        phone: cleanPhone,
-        vehicleId: vehicle?.id,
-        vehicleLabel,
-        notes: cleanMessage || `Pesan masuk untuk ${vehicleLabel}.`,
-      });
-    } else {
-      await notifyAdminDevice({
-        title: `Pesan Baru dari ${cleanName}`,
-        body: `${vehicleLabel} · ${cleanMessage.slice(0, 120)}`,
-        url: '/admin/leads',
-        tag: `mobilbagus-lead-${Date.now()}`,
-      });
-
-      toast.success(
-        `Pesan terkirim ke Dashboard Admin! ${settings.picName} akan menghubungi Anda via WhatsApp.`,
-      );
-    }
-
-    setCustomerName('');
-    setPhone('');
-    onClose();
+    post('/inquiries', {
+      preserveScroll: true,
+      onSuccess: () => {
+        reset('customer_name', 'phone');
+        clearErrors();
+        onClose();
+      },
+    });
   };
 
   return (
@@ -87,20 +75,32 @@ export function AdminInquiryModal({ open, onClose, vehicle, onSubmitInquiry }: A
             <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Anda *</label>
             <Input
               required
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
+              value={data.customer_name}
+              onChange={(e) => setData('customer_name', e.target.value)}
               placeholder="cth. Budi Santoso"
+              aria-invalid={errors.customer_name ? 'true' : undefined}
             />
+            {errors.customer_name && (
+              <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                {errors.customer_name}
+              </p>
+            )}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700">No. WhatsApp Anda *</label>
             <Input
               required
               type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              value={data.phone}
+              onChange={(e) => setData('phone', e.target.value)}
               placeholder="0812xxxx"
+              aria-invalid={errors.phone ? 'true' : undefined}
             />
+            {errors.phone && (
+              <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                {errors.phone}
+              </p>
+            )}
           </div>
         </div>
 
@@ -109,10 +109,16 @@ export function AdminInquiryModal({ open, onClose, vehicle, onSubmitInquiry }: A
           <Textarea
             required
             rows={4}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
+            value={data.notes}
+            onChange={(e) => setData('notes', e.target.value)}
             placeholder="Tulis pertanyaan mengenai kondisi unit, simulasi kredit, atau jadwal cek unit..."
+            aria-invalid={errors.notes ? 'true' : undefined}
           />
+          {errors.notes && (
+            <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+              {errors.notes}
+            </p>
+          )}
         </div>
 
         <p className="text-[11px] leading-relaxed text-zinc-500">
@@ -121,12 +127,12 @@ export function AdminInquiryModal({ open, onClose, vehicle, onSubmitInquiry }: A
         </p>
 
         <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" disabled={processing} onClick={onClose}>
             Batal
           </Button>
-          <Button type="submit" variant="primary">
+          <Button type="submit" variant="primary" disabled={processing}>
             <Send className="h-4 w-4" />
-            Kirim Pesan ke Admin
+            {processing ? 'Mengirim...' : 'Kirim Pesan ke Admin'}
           </Button>
         </div>
       </form>

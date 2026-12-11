@@ -1,7 +1,7 @@
+import type { FormEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useForm } from 'react-hook-form';
 import {
   ArrowLeft,
   CalendarClock,
@@ -18,7 +18,6 @@ import {
   Play,
   Settings2,
 } from 'lucide-react';
-import { toast } from 'sonner';
 import {
   calculateCreditEstimate,
   cn,
@@ -37,17 +36,20 @@ import { VehicleImage } from '../../components/shared/VehicleImage';
 import { InspectionScorecard } from '../../components/shared/InspectionScorecard';
 
 interface TestDriveFormValues {
-  customerName: string;
+  customer_name: string;
   phone: string;
-  visitDate: string;
-  visitTime: string;
+  vehicle_id: number;
+  visit_date: string;
+  visit_time: string;
   notes: string;
 }
 
 interface NegoFormValues {
-  customerName: string;
+  customer_name: string;
   phone: string;
-  offerPrice: number;
+  vehicle_id: number;
+  source: 'Form Nego';
+  offer_price: string;
   notes: string;
 }
 
@@ -89,25 +91,34 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
 
   const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const cashPrice = vehicle.priceCash ?? 0;
+  const defaultOfferPrice = String(Math.max(10_000_000, cashPrice - 5_000_000));
 
   const testDriveForm = useForm<TestDriveFormValues>({
-    defaultValues: {
-      customerName: '',
-      phone: '',
-      visitDate: tomorrowIso,
-      visitTime: '14:00 WIB',
-      notes: '',
-    },
+    customer_name: '',
+    phone: '',
+    vehicle_id: Number(vehicle.id),
+    visit_date: tomorrowIso,
+    visit_time: '14:00 WIB',
+    notes: '',
   });
 
   const negoForm = useForm<NegoFormValues>({
-    defaultValues: {
-      customerName: '',
-      phone: '',
-      offerPrice: Math.max(10_000_000, cashPrice - 5_000_000),
-      notes: '',
-    },
+    customer_name: '',
+    phone: '',
+    vehicle_id: Number(vehicle.id),
+    source: 'Form Nego',
+    offer_price: defaultOfferPrice,
+    notes: '',
   });
+
+  useEffect(() => {
+    testDriveForm.setData('vehicle_id', Number(vehicle.id));
+    negoForm.setData((prev) => ({
+      ...prev,
+      vehicle_id: Number(vehicle.id),
+      offer_price: defaultOfferPrice,
+    }));
+  }, [vehicle.id, defaultOfferPrice]);
 
   const isSold = vehicle.status === 'SOLD';
   const wishlisted = isWishlisted(vehicle.id);
@@ -123,17 +134,46 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
 
   const fullTitle = `${vehicle.brand} ${vehicle.model} ${vehicle.variant} (${vehicle.year})`;
 
-  const onSubmitTestDrive = testDriveForm.handleSubmit(() => {
-    toast.success('Jadwal cek unit terkirim! Otomatis masuk ke Dashboard Admin.');
-    testDriveForm.reset();
-    setTestDriveOpen(false);
-  });
+  const openTestDriveModal = () => {
+    testDriveForm.clearErrors();
+    testDriveForm.setData('vehicle_id', Number(vehicle.id));
+    setTestDriveOpen(true);
+  };
 
-  const onSubmitNego = negoForm.handleSubmit(() => {
-    toast.success(`Penawaran terkirim! ${settings.picName} akan menghubungi Anda & tercatat di Leads CRM.`);
-    negoForm.reset();
-    setNegoOpen(false);
-  });
+  const openNegoModal = () => {
+    negoForm.clearErrors();
+    negoForm.setData((prev) => ({
+      ...prev,
+      vehicle_id: Number(vehicle.id),
+      source: 'Form Nego',
+      offer_price: defaultOfferPrice,
+    }));
+    setNegoOpen(true);
+  };
+
+  const onSubmitTestDrive = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    testDriveForm.post('/test-drives', {
+      preserveScroll: true,
+      onSuccess: () => {
+        testDriveForm.reset('customer_name', 'phone', 'notes');
+        testDriveForm.clearErrors();
+        setTestDriveOpen(false);
+      },
+    });
+  };
+
+  const onSubmitNego = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    negoForm.post('/inquiries', {
+      preserveScroll: true,
+      onSuccess: () => {
+        negoForm.reset('customer_name', 'phone', 'notes');
+        negoForm.clearErrors();
+        setNegoOpen(false);
+      },
+    });
+  };
 
   const specItems = [
     { label: 'Merek / Model', value: `${vehicle.brand} ${vehicle.model}` },
@@ -412,7 +452,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                         size="md"
                         className="h-10 w-full gap-1.5 px-2 text-xs whitespace-nowrap"
                         title="Jadwalkan Cek Unit / Test Drive"
-                        onClick={() => setTestDriveOpen(true)}
+                        onClick={openTestDriveModal}
                       >
                         <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>Test Drive</span>
@@ -422,10 +462,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                         size="md"
                         className="h-10 w-full gap-1.5 px-2 text-xs whitespace-nowrap"
                         title="Ajukan Nego / Booking Unit"
-                        onClick={() => {
-                          negoForm.setValue('offerPrice', Math.max(10_000_000, cashPrice - 5_000_000));
-                          setNegoOpen(true);
-                        }}
+                        onClick={openNegoModal}
                       >
                         <HandCoins className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>Nego</span>
@@ -528,7 +565,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
               </p>
             </div>
             <div className="flex shrink-0 gap-2">
-              <Button variant="outline" size="md" className="h-11 px-3.5 text-xs" onClick={() => setTestDriveOpen(true)}>
+              <Button variant="outline" size="md" className="h-11 px-3.5 text-xs" onClick={openTestDriveModal}>
                 Test Drive
               </Button>
               <Button variant="primary" size="md" className="h-11 px-3.5 text-xs" onClick={() => setWaOpen(true)}>
@@ -553,44 +590,97 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Lengkap *</label>
                 <Input
-                  {...testDriveForm.register('customerName', { required: true })}
+                  required
+                  value={testDriveForm.data.customer_name}
+                  onChange={(e) => testDriveForm.setData('customer_name', e.target.value)}
                   placeholder="cth. Randi Pratama"
+                  aria-invalid={testDriveForm.errors.customer_name ? 'true' : undefined}
                 />
+                {testDriveForm.errors.customer_name && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                    {testDriveForm.errors.customer_name}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-700">No. WhatsApp *</label>
                 <Input
-                  {...testDriveForm.register('phone', { required: true })}
+                  required
+                  type="tel"
+                  value={testDriveForm.data.phone}
+                  onChange={(e) => testDriveForm.setData('phone', e.target.value)}
                   placeholder="0813xxxx"
+                  aria-invalid={testDriveForm.errors.phone ? 'true' : undefined}
                 />
+                {testDriveForm.errors.phone && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                    {testDriveForm.errors.phone}
+                  </p>
+                )}
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-700">Tanggal Kunjungan *</label>
-                <Input type="date" {...testDriveForm.register('visitDate', { required: true })} />
+                <Input
+                  required
+                  type="date"
+                  value={testDriveForm.data.visit_date}
+                  onChange={(e) => testDriveForm.setData('visit_date', e.target.value)}
+                  aria-invalid={testDriveForm.errors.visit_date ? 'true' : undefined}
+                />
+                {testDriveForm.errors.visit_date && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                    {testDriveForm.errors.visit_date}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-700">Jam Kunjungan *</label>
-                <Select {...testDriveForm.register('visitTime')}>
+                <Select
+                  value={testDriveForm.data.visit_time}
+                  onChange={(e) => testDriveForm.setData('visit_time', e.target.value)}
+                  aria-invalid={testDriveForm.errors.visit_time ? 'true' : undefined}
+                >
                   <option value="10:00 WIB">10:00 WIB</option>
                   <option value="11:30 WIB">11:30 WIB</option>
                   <option value="14:00 WIB">14:00 WIB</option>
                   <option value="16:00 WIB">16:00 WIB</option>
                 </Select>
+                {testDriveForm.errors.visit_time && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                    {testDriveForm.errors.visit_time}
+                  </p>
+                )}
               </div>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700">Catatan Tambahan</label>
               <Textarea
                 rows={2}
-                {...testDriveForm.register('notes')}
+                value={testDriveForm.data.notes}
+                onChange={(e) => testDriveForm.setData('notes', e.target.value)}
                 placeholder="cth. Datang bersama mekanik, ingin sekalian cek simulasi kredit..."
+                aria-invalid={testDriveForm.errors.notes ? 'true' : undefined}
               />
+              {testDriveForm.errors.notes && (
+                <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  {testDriveForm.errors.notes}
+                </p>
+              )}
             </div>
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setTestDriveOpen(false)}>Batal</Button>
-              <Button type="submit">Konfirmasi Jadwal Kunjungan</Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={testDriveForm.processing}
+                onClick={() => setTestDriveOpen(false)}
+              >
+                Batal
+              </Button>
+              <Button type="submit" disabled={testDriveForm.processing}>
+                {testDriveForm.processing ? 'Mengirim...' : 'Konfirmasi Jadwal Kunjungan'}
+              </Button>
             </div>
           </form>
         </Modal>
@@ -606,32 +696,80 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Lengkap *</label>
-                <Input {...negoForm.register('customerName', { required: true })} placeholder="Nama Anda" />
+                <Input
+                  required
+                  value={negoForm.data.customer_name}
+                  onChange={(e) => negoForm.setData('customer_name', e.target.value)}
+                  placeholder="Nama Anda"
+                  aria-invalid={negoForm.errors.customer_name ? 'true' : undefined}
+                />
+                {negoForm.errors.customer_name && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                    {negoForm.errors.customer_name}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-700">No. WhatsApp *</label>
-                <Input {...negoForm.register('phone', { required: true })} placeholder="0812xxxx" />
+                <Input
+                  required
+                  type="tel"
+                  value={negoForm.data.phone}
+                  onChange={(e) => negoForm.setData('phone', e.target.value)}
+                  placeholder="0812xxxx"
+                  aria-invalid={negoForm.errors.phone ? 'true' : undefined}
+                />
+                {negoForm.errors.phone && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                    {negoForm.errors.phone}
+                  </p>
+                )}
               </div>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700">Harga Penawaran (Rp) *</label>
               <Input
+                required
                 type="number"
-                min={1000000}
-                {...negoForm.register('offerPrice', { required: true, min: 1000000, valueAsNumber: true })}
+                min={10000000}
+                max={10000000000}
+                value={negoForm.data.offer_price}
+                onChange={(e) => negoForm.setData('offer_price', e.target.value)}
+                aria-invalid={negoForm.errors.offer_price ? 'true' : undefined}
               />
+              {negoForm.errors.offer_price && (
+                <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  {negoForm.errors.offer_price}
+                </p>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700">Rencana Pembayaran / Catatan</label>
               <Textarea
                 rows={2}
-                {...negoForm.register('notes')}
+                value={negoForm.data.notes}
+                onChange={(e) => negoForm.setData('notes', e.target.value)}
                 placeholder="cth. Rencana cash keras besok, atau siap booking fee 5jt..."
+                aria-invalid={negoForm.errors.notes ? 'true' : undefined}
               />
+              {negoForm.errors.notes && (
+                <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  {negoForm.errors.notes}
+                </p>
+              )}
             </div>
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setNegoOpen(false)}>Batal</Button>
-              <Button type="submit">Kirim Penawaran ke {settings.picName}</Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={negoForm.processing}
+                onClick={() => setNegoOpen(false)}
+              >
+                Batal
+              </Button>
+              <Button type="submit" disabled={negoForm.processing}>
+                {negoForm.processing ? 'Mengirim...' : `Kirim Penawaran ke ${settings.picName}`}
+              </Button>
             </div>
           </form>
         </Modal>

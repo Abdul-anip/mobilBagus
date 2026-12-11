@@ -2,12 +2,20 @@
 
 use App\Http\Controllers\Admin\AuthController;
 use App\Http\Controllers\Customer\CatalogController;
+use App\Http\Controllers\Customer\LeadSubmissionController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 Route::get('/', [CatalogController::class, 'index'])->name('home');
 Route::get('/mobil/{slug}', [CatalogController::class, 'show'])->name('vehicles.show');
 Route::get('/terjual', [CatalogController::class, 'sold'])->name('vehicles.sold');
+
+Route::post('/inquiries', [LeadSubmissionController::class, 'storeInquiry'])
+    ->middleware('throttle:5,1')
+    ->name('customer.inquiries.store');
+Route::post('/test-drives', [LeadSubmissionController::class, 'storeTestDrive'])
+    ->middleware('throttle:5,1')
+    ->name('customer.test-drives.store');
 
 Route::prefix('admin')->group(function (): void {
     Route::middleware('guest')->group(function (): void {
