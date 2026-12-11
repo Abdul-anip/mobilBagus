@@ -13,8 +13,9 @@ class AdminVehicleData
     /**
      * Map a Vehicle model to a full admin array with role-based financial gating.
      *
-     * Financial cost fields (purchaseCost, reconditioningCost, activeTransaction)
-     * are populated ONLY when $viewer->canViewFinancialCosts() is true.
+     * Financial cost fields (purchaseCost, reconditioningCost, and activeTransaction
+     * purchaseCost/reconditioningCost/netMargin) are populated ONLY when
+     * $viewer->canViewFinancialCosts() is true.
      *
      * @return array<string, mixed>
      */
@@ -89,8 +90,8 @@ class AdminVehicleData
             'buyerQuote' => $activeTransaction?->buyer_quote,
             'soldPaymentMethod' => $activeTransaction?->payment_method?->value,
             'leasingPartner' => $activeTransaction?->leasing_partner,
-            'activeTransaction' => $canViewFinancials && $activeTransaction
-                ? self::mapTransaction($activeTransaction)
+            'activeTransaction' => $activeTransaction
+                ? self::mapTransaction($activeTransaction, $canViewFinancials)
                 : null,
             'leadsCount' => (int) ($vehicle->leads_count ?? ($vehicle->relationLoaded('leads') ? $vehicle->leads->count() : 0)),
         ];
@@ -99,7 +100,7 @@ class AdminVehicleData
     /**
      * @return array<string, mixed>
      */
-    private static function mapTransaction(SaleTransaction $transaction): array
+    private static function mapTransaction(SaleTransaction $transaction, bool $canViewFinancials): array
     {
         return [
             'id' => (string) $transaction->id,
@@ -109,9 +110,9 @@ class AdminVehicleData
             'buyerName' => $transaction->buyer_name,
             'buyerPhone' => $transaction->buyer_phone,
             'dealPrice' => (int) $transaction->deal_price,
-            'purchaseCost' => (int) $transaction->purchase_cost,
-            'reconditioningCost' => (int) $transaction->reconditioning_cost,
-            'netMargin' => (int) $transaction->net_margin,
+            'purchaseCost' => $canViewFinancials ? (int) $transaction->purchase_cost : null,
+            'reconditioningCost' => $canViewFinancials ? (int) $transaction->reconditioning_cost : null,
+            'netMargin' => $canViewFinancials ? (int) $transaction->net_margin : null,
             'paymentMethod' => $transaction->payment_method?->value ?? (string) $transaction->payment_method,
             'leasingPartner' => $transaction->leasing_partner,
             'soldAt' => $transaction->sold_at?->toIso8601String() ?? '',

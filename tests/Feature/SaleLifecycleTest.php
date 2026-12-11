@@ -413,4 +413,63 @@ class SaleLifecycleTest extends TestCase
         $this->assertStringNotContainsString('260000000', $salesCsv);
         $this->assertStringNotContainsString('Pembeli Void Batal', $salesCsv);
     }
+
+    public function test_sales_role_sees_sold_vehicle_active_transaction_metadata_with_gated_financial_costs(): void
+    {
+        $soldVehicle = Vehicle::factory()->sold()->create([
+            'brand' => 'Honda',
+            'model' => 'Brio',
+            'variant' => 'RS CVT',
+            'year' => 2022,
+            'price_cash' => 195_000_000,
+            'purchase_cost' => 170_000_000,
+            'reconditioning_cost' => 2_500_000,
+        ]);
+
+        $activeTx = SaleTransaction::factory()->create([
+            'vehicle_id' => $soldVehicle->id,
+            'vehicle_label' => 'Honda Brio RS CVT (2022)',
+            'brand' => 'Honda',
+            'buyer_name' => 'Ibu Sari',
+            'buyer_phone' => '081266554433',
+            'deal_price' => 190_000_000,
+            'purchase_cost' => 170_000_000,
+            'reconditioning_cost' => 2_500_000,
+            'net_margin' => 17_500_000,
+            'payment_method' => PaymentMethod::Kredit,
+            'leasing_partner' => 'BCA Finance',
+        ]);
+
+        // Sales role sees activeTransaction metadata (enabling Edit Transaksi & Batalkan SOLD)
+        // while all financial cost/margin fields remain strictly null.
+        $this->actingAs($this->salesUser)
+            ->get("/admin/inventory/{$soldVehicle->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/AdminVehicleDetailPage')
+                ->where('vehicle.id', (string) $soldVehicle->id)
+                ->where('vehicle.purchaseCost', null)
+                ->where('vehicle.reconditioningCost', null)
+                ->where('vehicle.activeTransaction.id', (string) $activeTx->id)
+                ->where('vehicle.activeTransaction.vehicleId', (string) $soldVehicle->id)
+                ->where('vehicle.activeTransaction.buyerName', 'Ibu Sari')
+                ->where('vehicle.activeTransaction.buyerPhone', '081266554433')
+                ->where('vehicle.activeTransaction.dealPrice', 190_000_000)
+                ->where('vehicle.activeTransaction.paymentMethod', 'Kredit')
+                ->where('vehicle.activeTransaction.leasingPartner', 'BCA Finance')
+                ->where('vehicle.activeTransaction.purchaseCost', null)
+                ->where('vehicle.activeTransaction.reconditioningCost', null)
+                ->where('vehicle.activeTransaction.netMargin', null)
+            );
+
+        // Owner role receives the full financial breakdown on the same endpoint.
+        $this->actingAs($this->owner)
+            ->get("/admin/inventory/{$soldVehicle->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('vehicle.activeTransaction.purchaseCost', 170_000_000)
+                ->where('vehicle.activeTransaction.reconditioningCost', 2_500_000)
+                ->where('vehicle.activeTransaction.netMargin', 17_500_000)
+            );
+    }
 }
