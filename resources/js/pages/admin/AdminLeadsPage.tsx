@@ -89,7 +89,7 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
 
     addForm.transform((data) => ({
       customer_name: data.customer_name.trim(),
-      phone: data.phone.trim() || '081200000000',
+      phone: data.phone.trim(),
       vehicle_id: data.vehicle_id ? Number(data.vehicle_id) : null,
       source: data.source,
       notes: data.notes.trim(),

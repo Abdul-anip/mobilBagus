@@ -379,11 +379,13 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                   Galeri Unit Terjual
                 </Link>
               </li>
-              <li>
-                <Link href="/admin" className="text-zinc-300 underline-offset-4 hover:underline">
-                  Buka Panel Pemilik →
-                </Link>
-              </li>
+              {isAdminAuthenticated && (
+                <li>
+                  <Link href="/admin" className="text-zinc-300 underline-offset-4 hover:underline">
+                    Buka Panel Pemilik →
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
         </div>
