@@ -247,8 +247,8 @@ class InventoryController extends Controller
         if (array_key_exists('highlights', $validated) && is_array($validated['highlights'])) {
             $attributes['highlights'] = array_values($validated['highlights']);
         }
-        if (array_key_exists('description', $validated) && $validated['description'] !== null) {
-            $attributes['description'] = trim((string) $validated['description']);
+        if (array_key_exists('description', $validated)) {
+            $attributes['description'] = trim((string) ($validated['description'] ?? ''));
         }
         if (array_key_exists('inspection_checklist', $validated) && is_array($validated['inspection_checklist'])) {
             [$checklist, $inspectionScore] = self::normalizeChecklist($validated['inspection_checklist']);

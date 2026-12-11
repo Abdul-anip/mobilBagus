@@ -46,9 +46,12 @@ export function AdminVehicleDetailPage({
     setActivePhotoIdx(0);
   }, [vehicle.id, vehicle.photos.length]);
 
-  const purchaseCost = vehicle.purchaseCost ?? 0;
-  const reconditioningCost = vehicle.reconditioningCost ?? 0;
-  const estMargin = vehicle.priceCash - purchaseCost - reconditioningCost;
+  const soldTx = vehicle.status === 'SOLD' ? vehicle.activeTransaction : null;
+  const purchaseCost = soldTx ? soldTx.purchaseCost : (vehicle.purchaseCost ?? 0);
+  const reconditioningCost = soldTx ? soldTx.reconditioningCost : (vehicle.reconditioningCost ?? 0);
+  const marginAmount = soldTx
+    ? soldTx.netMargin
+    : vehicle.priceCash - purchaseCost - reconditioningCost;
   const currentPhoto = vehicle.photos[activePhotoIdx] ?? vehicle.photos[0];
 
   const handleConfirmDelete = () => {
@@ -224,10 +227,12 @@ export function AdminVehicleDetailPage({
 
           {/* Right Column: Financials, QC Scorecard, Related Leads */}
           <div className="space-y-4 lg:col-span-5">
-            {showFinancials && vehicle.purchaseCost !== null ? (
+            {showFinancials && (vehicle.purchaseCost !== null || soldTx !== null) ? (
               <Card className="space-y-2 p-4 text-xs">
                 <p className="font-bold text-zinc-900 dark:text-white">
-                  Rincian HPP & Estimasi Margin (Internal)
+                  {soldTx
+                    ? 'Rincian HPP & Profit Final (Transaksi)'
+                    : 'Rincian HPP & Estimasi Margin (Internal)'}
                 </p>
                 <div className="flex justify-between">
                   <span className="text-zinc-500 dark:text-zinc-400">Modal / Harga Beli (HPP)</span>
@@ -238,15 +243,17 @@ export function AdminVehicleDetailPage({
                   <span className="font-medium tabular-nums">{formatRupiah(reconditioningCost)}</span>
                 </div>
                 <div className="flex justify-between border-t border-zinc-100 pt-2 dark:border-zinc-800">
-                  <span className="font-semibold">Estimasi Profit Bersih</span>
+                  <span className="font-semibold">
+                    {soldTx ? 'Profit Bersih Final' : 'Estimasi Profit Bersih'}
+                  </span>
                   <span
                     className={cn(
                       'font-bold tabular-nums',
-                      estMargin >= 0 ? 'text-[#16A34A] dark:text-emerald-400' : 'text-[#DC2626] dark:text-red-400',
+                      marginAmount >= 0 ? 'text-[#16A34A] dark:text-emerald-400' : 'text-[#DC2626] dark:text-red-400',
                     )}
                   >
-                    {estMargin >= 0 ? '+' : ''}
-                    {formatRupiah(estMargin)}
+                    {marginAmount >= 0 ? '+' : ''}
+                    {formatRupiah(marginAmount)}
                   </span>
                 </div>
               </Card>

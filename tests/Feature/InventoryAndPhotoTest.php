@@ -255,6 +255,7 @@ class InventoryAndPhotoTest extends TestCase
             'year' => 2022,
             'price_cash' => 255_000_000,
             'status' => VehicleStatus::Ready,
+            'description' => 'Deskripsi lama yang akan dikosongkan.',
         ]);
 
         $keptPath = UploadedFile::fake()->image('old-1.jpg', 800, 600)->store("vehicles/{$vehicle->id}", 'public');
@@ -290,6 +291,7 @@ class InventoryAndPhotoTest extends TestCase
                 'price_cash' => 262_000_000,
                 'purchase_cost' => 235_000_000,
                 'reconditioning_cost' => 4_000_000,
+                'description' => '',
                 'kept_photo_ids' => [$keptPhoto->id],
                 'new_photos' => [$newFile],
                 'primary_photo_key' => 'new:0',
@@ -303,6 +305,7 @@ class InventoryAndPhotoTest extends TestCase
         $this->assertSame('Xpander Cross', $vehicle->model);
         $this->assertSame(262_000_000, $vehicle->price_cash);
         $this->assertSame(VehicleStatus::Booked, $vehicle->status);
+        $this->assertSame('', $vehicle->description);
 
         // Removed photo row and physical file must both be deleted.
         $this->assertDatabaseMissing('vehicle_photos', ['id' => $removedPhoto->id]);
