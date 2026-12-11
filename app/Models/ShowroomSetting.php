@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 
 class ShowroomSetting extends Model
@@ -55,9 +56,33 @@ class ShowroomSetting extends Model
      */
     public static function current(): self
     {
-        return Cache::rememberForever(self::CACHE_KEY, function (): self {
-            return static::query()->orderBy('id')->first() ?? new static(static::defaults());
-        });
+        try {
+            return Cache::rememberForever(self::CACHE_KEY, function (): self {
+                return static::query()->orderBy('id')->first() ?? new static(static::defaults());
+            });
+        } catch (QueryException) {
+            return new static(static::defaults());
+        }
+    }
+
+    /**
+     * Map showroom settings to the camelCase Inertia shared prop shape.
+     *
+     * @return array<string, string>
+     */
+    public function toSharedArray(): array
+    {
+        return [
+            'brandName' => $this->brand_name,
+            'instagramHandle' => $this->instagram_handle,
+            'tiktokHandle' => $this->tiktok_handle,
+            'address' => $this->address,
+            'mapsUrl' => $this->maps_url,
+            'picName' => $this->pic_name,
+            'whatsappDisplay' => $this->whatsapp_display,
+            'whatsappNumber' => $this->whatsapp_number,
+            'operatingHours' => $this->operating_hours,
+        ];
     }
 
     /**

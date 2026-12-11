@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\ShowroomSetting;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -35,10 +36,19 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+
         return [
             ...parent::share($request),
-            'auth' => ['user' => null], // will be wired in Task 3
-            'settings' => null,         // will be wired in Task 2
+            'auth' => [
+                'user' => $user ? [
+                    'id' => (string) $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->role->value,
+                ] : null,
+            ],
+            'settings' => ShowroomSetting::current()->toSharedArray(),
             'navCounts' => null,        // will be wired in Task 6
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),

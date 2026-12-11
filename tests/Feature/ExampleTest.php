@@ -18,7 +18,8 @@ class ExampleTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('HealthPage')
                 ->where('auth.user', null)
-                ->where('settings', null)
+                ->where('settings.brandName', 'MOBILBAGUS')
+                ->where('settings.whatsappNumber', '628126718086')
                 ->where('navCounts', null)
                 ->where('flash.success', null)
                 ->where('flash.error', null)
