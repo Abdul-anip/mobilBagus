@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AuthController;
+use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Customer\CatalogController;
 use App\Http\Controllers\Customer\LeadSubmissionController;
 use Illuminate\Support\Facades\Route;
@@ -28,5 +29,12 @@ Route::prefix('admin')->group(function (): void {
         Route::get('/', fn () => Inertia::render('HealthPage'))->name('admin.dashboard');
         Route::post('/logout', [AuthController::class, 'logout'])->name('admin.logout');
         Route::put('/password', [AuthController::class, 'updatePassword'])->name('admin.password.update');
+
+        Route::get('/inventory', [InventoryController::class, 'index'])->name('admin.inventory.index');
+        Route::post('/inventory', [InventoryController::class, 'store'])->name('admin.inventory.store');
+        Route::get('/inventory/{vehicle}', [InventoryController::class, 'show'])->name('admin.inventory.show');
+        Route::put('/inventory/{vehicle}', [InventoryController::class, 'update'])->name('admin.inventory.update');
+        Route::patch('/inventory/{vehicle}/status', [InventoryController::class, 'updateStatus'])->name('admin.inventory.status');
+        Route::delete('/inventory/{vehicle}', [InventoryController::class, 'destroy'])->name('admin.inventory.destroy');
     });
 });

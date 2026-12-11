@@ -1,34 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { router, usePage } from '@inertiajs/react';
 import { useForm } from 'react-hook-form';
-import { ChevronLeft, ChevronRight, ImagePlus, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ImagePlus,
+  Star,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  canViewFinancialCosts,
-  cn,
-  formatRupiah,
-  slugifyVehicle,
-} from '../../lib/format';
-import {
-  compressImageFile,
-  MAX_VEHICLE_PHOTOS,
-  resolveVehiclePhotos,
-} from '../../lib/imageUpload';
-import { useShowroom } from '../../store/ShowroomContext';
+import { canViewFinancialCosts, cn, formatRupiah } from '../../lib/format';
+import { compressImageToFile, MAX_VEHICLE_PHOTOS } from '../../lib/imageUpload';
 import type {
+  AdminVehicle,
+  BodyType,
   CreditInsuranceType,
+  FuelType,
+  InertiaSharedProps,
   InspectionCategory,
   PaymentMethod,
   TransmissionType,
-  Vehicle,
   VehicleStatus,
 } from '../../types/showroom';
-import {
-  Button,
-  Input,
-  Modal,
-  Select,
-  Textarea,
-} from '../ui/primitives';
+import { Button, Input, Modal, Select, Textarea } from '../ui/primitives';
 
 interface VehicleFormValues {
   brand: string;
@@ -45,6 +41,25 @@ interface VehicleFormValues {
   creditInstallment: string;
   creditTenor: string;
   creditInsurance: CreditInsuranceType;
+  // Optional catalog specs
+  bodyType: BodyType;
+  fuelType: FuelType;
+  mileageKm: string;
+  color: string;
+  plateCode: string;
+  plateRegion: string;
+  taxExpiry: string;
+  featured: boolean;
+  highlightsText: string;
+  description: string;
+}
+
+interface PhotoEntry {
+  uid: string;
+  previewUrl: string;
+  existingId?: number;
+  file?: File;
+  objectUrl?: string;
 }
 
 const QC_CATEGORIES: Array<{ key: InspectionCategory['key']; label: string }> = [
@@ -70,6 +85,16 @@ const DEFAULT_FORM_VALUES: VehicleFormValues = {
   creditInstallment: '',
   creditTenor: '48',
   creditInsurance: 'Kombinasi',
+  bodyType: 'MPV',
+  fuelType: 'Bensin',
+  mileageKm: '',
+  color: 'Putih',
+  plateCode: 'BA',
+  plateRegion: 'Padang',
+  taxExpiry: '',
+  featured: false,
+  highlightsText: '',
+  description: '',
 };
 
 function createBlankChecklist(): InspectionCategory[] {
@@ -82,9 +107,11 @@ function createBlankChecklist(): InspectionCategory[] {
   }));
 }
 
-function parseOptionalRupiah(val: string): number | undefined {
-  const n = Number(val);
-  return val.trim() !== '' && Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
+function parseOptionalInt(val: string): number | null {
+  const trimmed = val.trim();
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
 }
 
 export function VehicleFormModal({
@@ -93,24 +120,55 @@ export function VehicleFormModal({
   onClose,
 }: {
   open: boolean;
-  vehicle: Vehicle | null;
+  vehicle: AdminVehicle | null;
   onClose: () => void;
 }) {
-  const { state, dispatch } = useShowroom();
-  const showFinancials = canViewFinancialCosts(state.activeRole);
+  const { props } = usePage<InertiaSharedProps>();
+  const role = props.auth.user?.role ?? 'sales';
+  const showFinancials = canViewFinancialCosts(role);
 
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
-  const [formPhotos, setFormPhotos] = useState<string[]>([]);
+  const [catalogDetailsOpen, setCatalogDetailsOpen] = useState(false);
+  const [photoEntries, setPhotoEntries] = useState<PhotoEntry[]>([]);
   const [formChecklist, setFormChecklist] = useState<InspectionCategory[]>(createBlankChecklist);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const photoEntriesRef = useRef<PhotoEntry[]>([]);
 
   const form = useForm<VehicleFormValues>({ defaultValues: DEFAULT_FORM_VALUES });
 
   useEffect(() => {
+    photoEntriesRef.current = photoEntries;
+  }, [photoEntries]);
+
+  useEffect(() => {
+    return () => {
+      for (const entry of photoEntriesRef.current) {
+        if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
+
+    // Revoke any previous object URLs before resetting state
+    for (const entry of photoEntriesRef.current) {
+      if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl);
+    }
+
     setWizardStep(1);
+    setCatalogDetailsOpen(false);
+    setSubmitting(false);
+
     if (vehicle) {
-      setFormPhotos(vehicle.photos);
+      setPhotoEntries(
+        vehicle.photoItems.map((item) => ({
+          uid: `existing-${item.id}`,
+          previewUrl: item.url,
+          existingId: item.id,
+        })),
+      );
       setFormChecklist(
         vehicle.inspectionChecklist.length > 0
           ? vehicle.inspectionChecklist.map((c) => ({ ...c }))
@@ -125,15 +183,25 @@ export function VehicleFormModal({
         taxStatus: vehicle.taxStatus,
         status: vehicle.status === 'SOLD' ? 'READY' : vehicle.status,
         priceCash: vehicle.priceCash,
-        purchaseCost: vehicle.purchaseCost,
-        reconditioningCost: vehicle.reconditioningCost,
+        purchaseCost: vehicle.purchaseCost ?? 0,
+        reconditioningCost: vehicle.reconditioningCost ?? 0,
         creditMinDp: vehicle.creditMinDp ? String(vehicle.creditMinDp) : '',
         creditInstallment: vehicle.creditInstallment ? String(vehicle.creditInstallment) : '',
         creditTenor: vehicle.creditTenor ? String(vehicle.creditTenor) : '48',
         creditInsurance: vehicle.creditInsurance ?? 'Kombinasi',
+        bodyType: vehicle.bodyType,
+        fuelType: vehicle.fuelType,
+        mileageKm: vehicle.mileageKm > 0 ? String(vehicle.mileageKm) : '',
+        color: vehicle.color === '-' ? '' : vehicle.color,
+        plateCode: vehicle.plateCode,
+        plateRegion: vehicle.plateRegion,
+        taxExpiry: vehicle.taxExpiry ?? '',
+        featured: Boolean(vehicle.featured),
+        highlightsText: vehicle.highlights.join('\n'),
+        description: vehicle.description,
       });
     } else {
-      setFormPhotos([]);
+      setPhotoEntries([]);
       setFormChecklist(createBlankChecklist());
       form.reset(DEFAULT_FORM_VALUES);
     }
@@ -196,7 +264,7 @@ export function VehicleFormModal({
     e.target.value = '';
     if (selected.length === 0) return;
 
-    const remaining = MAX_VEHICLE_PHOTOS - formPhotos.length;
+    const remaining = MAX_VEHICLE_PHOTOS - photoEntries.length;
     if (remaining <= 0) {
       toast.warning(`Maksimal ${MAX_VEHICLE_PHOTOS} foto per unit.`);
       return;
@@ -209,8 +277,17 @@ export function VehicleFormModal({
 
     setUploadingPhotos(true);
     try {
-      const compressed = await Promise.all(batch.map((file) => compressImageFile(file)));
-      setFormPhotos((prev) => [...prev, ...compressed].slice(0, MAX_VEHICLE_PHOTOS));
+      const compressedFiles = await Promise.all(batch.map((file) => compressImageToFile(file)));
+      const newEntries: PhotoEntry[] = compressedFiles.map((file, i) => {
+        const objectUrl = URL.createObjectURL(file);
+        return {
+          uid: `new-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          previewUrl: objectUrl,
+          file,
+          objectUrl,
+        };
+      });
+      setPhotoEntries((prev) => [...prev, ...newEntries].slice(0, MAX_VEHICLE_PHOTOS));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memproses foto.');
     } finally {
@@ -218,88 +295,118 @@ export function VehicleFormModal({
     }
   };
 
-  const handleSaveVehicle = form.handleSubmit((values) => {
-    const photos = resolveVehiclePhotos(formPhotos);
-    const creditMinDp = parseOptionalRupiah(values.creditMinDp);
-    const creditInstallment = parseOptionalRupiah(values.creditInstallment);
-    const creditTenor = creditInstallment ? parseOptionalRupiah(values.creditTenor) : undefined;
-    const creditInsurance = creditMinDp || creditInstallment ? values.creditInsurance : undefined;
-    const checklist = formChecklist.map((c) => ({ ...c }));
+  const handleRemovePhoto = (idx: number) => {
+    setPhotoEntries((prev) => {
+      const target = prev[idx];
+      if (target?.objectUrl) URL.revokeObjectURL(target.objectUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
 
-    if (vehicle) {
-      dispatch({
-        type: 'UPDATE_VEHICLE',
-        payload: {
-          ...vehicle,
-          brand: values.brand.trim(),
-          model: values.model.trim(),
-          variant: values.variant.trim(),
-          year: Number(values.year),
-          transmission: values.transmission,
-          taxStatus: values.taxStatus,
-          status: values.status,
-          priceCash: Number(values.priceCash),
-          purchaseCost: Number(values.purchaseCost) || 0,
-          reconditioningCost: Number(values.reconditioningCost) || 0,
-          creditMinDp,
-          creditInstallment,
-          creditTenor,
-          creditInsurance,
-          inspectionScore: computedQcScore,
-          inspectionChecklist: checklist,
-          photos,
-        },
-      });
-      toast.success('Data unit diperbarui & tersinkron ke Web Pelanggan.');
-    } else {
-      const id = `veh-${Date.now().toString(36)}`;
-      dispatch({
-        type: 'ADD_VEHICLE',
-        payload: {
-          id,
-          slug: slugifyVehicle(values.brand, values.model, Number(values.year), id.slice(-4)),
-          code: `MB-2026-${state.vehicles.length + 1}`,
-          brand: values.brand.trim(),
-          model: values.model.trim(),
-          variant: values.variant.trim(),
-          year: Number(values.year),
-          priceCash: Number(values.priceCash),
-          purchaseCost: Number(values.purchaseCost) || 0,
-          reconditioningCost: Number(values.reconditioningCost) || 0,
-          creditMinDp,
-          creditInstallment,
-          creditTenor,
-          creditInsurance,
-          clickCount: 0,
-          transmission: values.transmission,
-          fuelType: 'Bensin',
-          mileageKm: 0,
-          color: '-',
-          bodyType: 'MPV',
-          plateCode: 'BA',
-          plateRegion: 'Padang',
-          taxExpiry: '2027-12-31',
-          taxStatus: values.taxStatus,
-          status: values.status,
-          daysInShowroom: 1,
-          inspectionScore: computedQcScore,
-          inspectionChecklist: checklist,
-          highlights:
-            computedQcScore > 0
-              ? ['Kondisi Tercek Showroom', 'Dokumen Lengkap']
-              : ['Unit Baru Masuk Showroom', 'Dokumen Lengkap'],
-          description: `${values.brand.trim()} ${values.model.trim()}${values.variant.trim() ? ` ${values.variant.trim()}` : ''} (${values.year}) · ${values.transmission} · Pajak ${values.taxStatus}.`,
-          photos,
-          createdAt: new Date().toISOString(),
-        },
-      });
-      toast.success(
-        computedQcScore > 0
-          ? `Unit ditambahkan (Skor Kondisi ${computedQcScore}/100) & langsung tayang!`
-          : 'Unit baru ditambahkan tanpa skor QC & langsung tayang!',
-      );
+  const handleSetPrimaryPhoto = (idx: number) => {
+    if (idx <= 0) return;
+    setPhotoEntries((prev) => {
+      if (idx >= prev.length) return prev;
+      const picked = prev[idx];
+      return [picked, ...prev.filter((_, i) => i !== idx)];
+    });
+  };
+
+  const handleSaveVehicle = form.handleSubmit((values) => {
+    const creditMinDp = parseOptionalInt(values.creditMinDp);
+    const creditInstallment = parseOptionalInt(values.creditInstallment);
+    const hasCredit = Boolean(creditMinDp || creditInstallment);
+    const creditTenor = hasCredit ? parseOptionalInt(values.creditTenor) : null;
+    const creditInsurance = hasCredit ? values.creditInsurance : null;
+
+    const keptEntries = photoEntries.filter((entry) => entry.existingId !== undefined);
+    const newEntries = photoEntries.filter((entry) => entry.file !== undefined);
+
+    let primaryPhotoKey = '';
+    const firstEntry = photoEntries[0];
+    if (firstEntry) {
+      if (firstEntry.existingId !== undefined) {
+        primaryPhotoKey = `existing:${firstEntry.existingId}`;
+      } else {
+        const newIdx = newEntries.indexOf(firstEntry);
+        if (newIdx >= 0) {
+          primaryPhotoKey = `new:${newIdx}`;
+        }
+      }
     }
-    onClose();
+
+    const highlights = values.highlightsText
+      .split(/\r?\n|,/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+
+    const payload: Record<string, unknown> = {
+      brand: values.brand.trim(),
+      model: values.model.trim(),
+      variant: values.variant.trim(),
+      year: Number(values.year),
+      transmission: values.transmission,
+      tax_status: values.taxStatus,
+      status: values.status,
+      price_cash: Number(values.priceCash),
+      credit_min_dp: creditMinDp ?? '',
+      credit_installment: creditInstallment ?? '',
+      credit_tenor: creditTenor ?? '',
+      credit_insurance: creditInsurance ?? '',
+      body_type: values.bodyType,
+      fuel_type: values.fuelType,
+      mileage_km: parseOptionalInt(values.mileageKm) ?? 0,
+      color: values.color.trim(),
+      plate_code: values.plateCode.trim().toUpperCase(),
+      plate_region: values.plateRegion.trim(),
+      tax_expiry: values.taxExpiry.trim(),
+      featured: values.featured ? '1' : '0',
+      description: values.description.trim(),
+      inspection_checklist: formChecklist.map((c) => ({
+        key: c.key,
+        label: c.label,
+        score: c.score,
+        status: c.status,
+        notes: c.notes,
+      })),
+      sync_photos: '1',
+      primary_photo_key: primaryPhotoKey,
+    };
+
+    if (showFinancials) {
+      payload.purchase_cost = Number(values.purchaseCost) || 0;
+      payload.reconditioning_cost = Number(values.reconditioningCost) || 0;
+    }
+
+    payload.highlights = highlights.length > 0 ? highlights : [''];
+
+    if (keptEntries.length > 0) {
+      payload.kept_photo_ids = keptEntries.map((entry) => entry.existingId!);
+    }
+
+    if (newEntries.length > 0) {
+      payload.new_photos = newEntries.map((entry) => entry.file!);
+    }
+
+    const targetUrl = vehicle ? `/admin/inventory/${vehicle.id}` : '/admin/inventory';
+    if (vehicle) {
+      payload._method = 'put';
+    }
+
+    router.post(targetUrl, payload as never, {
+      forceFormData: true,
+      preserveScroll: true,
+      onStart: () => setSubmitting(true),
+      onFinish: () => setSubmitting(false),
+      onSuccess: () => onClose(),
+      onError: (errors) => {
+        const firstError = Object.values(errors)[0];
+        if (firstError) {
+          toast.error(firstError);
+        }
+      },
+    });
   });
 
   return (
@@ -352,7 +459,7 @@ export function VehicleFormModal({
           })}
         </div>
 
-        {/* STEP 1: 5 Data Inti + Upload Foto */}
+        {/* STEP 1: Data Inti + Detail Katalog (Opsional) + Upload Foto */}
         {wizardStep === 1 && (
           <div className="space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
@@ -433,44 +540,196 @@ export function VehicleFormModal({
               </div>
             </div>
 
+            {/* Collapsible Detail Katalog (Opsional) */}
+            <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/60 dark:border-zinc-800 dark:bg-zinc-900/40">
+              <button
+                type="button"
+                onClick={() => setCatalogDetailsOpen((v) => !v)}
+                aria-expanded={catalogDetailsOpen}
+                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-semibold text-zinc-700 transition-colors hover:text-zinc-900 dark:text-zinc-200 dark:hover:text-white cursor-pointer"
+              >
+                <span>Detail Katalog (Opsional)</span>
+                {catalogDetailsOpen ? (
+                  <ChevronUp className="h-4 w-4 text-zinc-400" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-zinc-400" aria-hidden="true" />
+                )}
+              </button>
+
+              {catalogDetailsOpen && (
+                <div className="space-y-3 border-t border-zinc-200/80 px-3 py-3 dark:border-zinc-800">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="veh-body-type" className="mb-1 block text-xs font-medium">
+                        Tipe Bodi
+                      </label>
+                      <Select id="veh-body-type" {...form.register('bodyType')}>
+                        <option value="MPV">MPV</option>
+                        <option value="SUV">SUV</option>
+                        <option value="Hatchback">Hatchback</option>
+                        <option value="Sedan">Sedan</option>
+                      </Select>
+                    </div>
+                    <div>
+                      <label htmlFor="veh-fuel-type" className="mb-1 block text-xs font-medium">
+                        Bahan Bakar
+                      </label>
+                      <Select id="veh-fuel-type" {...form.register('fuelType')}>
+                        <option value="Bensin">Bensin</option>
+                        <option value="Diesel">Diesel</option>
+                        <option value="Hybrid">Hybrid</option>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="veh-mileage" className="mb-1 block text-xs font-medium">
+                        Kilometer (km)
+                      </label>
+                      <Input
+                        id="veh-mileage"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        {...form.register('mileageKm')}
+                        placeholder="cth. 45000"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="veh-color" className="mb-1 block text-xs font-medium">
+                        Warna
+                      </label>
+                      <Input
+                        id="veh-color"
+                        {...form.register('color')}
+                        placeholder="cth. Putih Mutiara"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label htmlFor="veh-plate-code" className="mb-1 block text-xs font-medium">
+                        Kode Plat
+                      </label>
+                      <Input
+                        id="veh-plate-code"
+                        {...form.register('plateCode')}
+                        placeholder="BA"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="veh-plate-region" className="mb-1 block text-xs font-medium">
+                        Wilayah Plat
+                      </label>
+                      <Input
+                        id="veh-plate-region"
+                        {...form.register('plateRegion')}
+                        placeholder="Padang"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="veh-tax-expiry" className="mb-1 block text-xs font-medium">
+                        Jatuh Tempo Pajak
+                      </label>
+                      <Input
+                        id="veh-tax-expiry"
+                        type="date"
+                        {...form.register('taxExpiry')}
+                      />
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      {...form.register('featured')}
+                      className="h-4 w-4 rounded border-zinc-300 accent-[#0D0D0F] dark:accent-white"
+                    />
+                    <span>Tandai sebagai Unit Unggulan (Featured di Katalog)</span>
+                  </label>
+
+                  <div>
+                    <label htmlFor="veh-highlights" className="mb-1 block text-xs font-medium">
+                      Keunggulan / Highlights (1 per baris, maks. 10)
+                    </label>
+                    <Textarea
+                      id="veh-highlights"
+                      rows={2}
+                      {...form.register('highlightsText')}
+                      placeholder={'Tangan Pertama Padang\nService Record Resmi\nBebas Tabrak & Banjir'}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="veh-description" className="mb-1 block text-xs font-medium">
+                      Deskripsi Katalog
+                    </label>
+                    <Textarea
+                      id="veh-description"
+                      rows={2}
+                      {...form.register('description')}
+                      placeholder="Ceritakan kondisi singkat unit untuk calon pembeli…"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label className="block text-xs font-medium">
-                  Foto Unit ({formPhotos.length}/{MAX_VEHICLE_PHOTOS})
+                  Foto Unit ({photoEntries.length}/{MAX_VEHICLE_PHOTOS})
                 </label>
-                <span className="text-[10px] text-zinc-400">Foto pertama jadi sampul</span>
+                <span className="text-[10px] text-zinc-400">Foto pertama jadi sampul utama</span>
               </div>
               <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 px-3 py-3 text-center transition-colors hover:border-zinc-400 hover:bg-zinc-100/70 dark:border-zinc-700 dark:bg-zinc-900/60 dark:hover:border-zinc-500">
                 <ImagePlus className="h-4 w-4 text-zinc-500" aria-hidden="true" />
                 <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
                   {uploadingPhotos ? 'Mengompres foto…' : 'Pilih Foto Mobil dari Perangkat'}
                 </span>
-                <span className="text-[10px] text-zinc-400">JPG/PNG/WebP · Maks. {MAX_VEHICLE_PHOTOS} foto</span>
+                <span className="text-[10px] text-zinc-400">
+                  JPG/PNG/WebP · Maks. {MAX_VEHICLE_PHOTOS} foto (5 MB/foto)
+                </span>
                 <input
                   type="file"
                   accept="image/*"
                   multiple
-                  disabled={uploadingPhotos || formPhotos.length >= MAX_VEHICLE_PHOTOS}
+                  disabled={uploadingPhotos || photoEntries.length >= MAX_VEHICLE_PHOTOS}
                   onChange={handlePhotoFilesChange}
                   className="sr-only"
                 />
               </label>
-              {formPhotos.length > 0 && (
+              {photoEntries.length > 0 && (
                 <div className="mt-2 grid grid-cols-3 gap-2">
-                  {formPhotos.map((src, idx) => (
+                  {photoEntries.map((entry, idx) => (
                     <div
-                      key={`${idx}-${src.slice(0, 32)}`}
+                      key={entry.uid}
                       className="group relative aspect-[16/10] overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-zinc-700"
                     >
-                      <img src={src} alt={`Foto unit ${idx + 1}`} className="h-full w-full object-cover" />
-                      {idx === 0 && (
-                        <span className="absolute left-1 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                      <img
+                        src={entry.previewUrl}
+                        alt={`Foto unit ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                      {idx === 0 ? (
+                        <span className="absolute left-1 top-1 inline-flex items-center gap-0.5 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                          <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" aria-hidden="true" />
                           Utama
                         </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleSetPrimaryPhoto(idx)}
+                          className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold text-white transition hover:bg-black cursor-pointer"
+                        >
+                          Jadikan Utama
+                        </button>
                       )}
                       <button
                         type="button"
-                        onClick={() => setFormPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                        onClick={() => handleRemovePhoto(idx)}
                         aria-label={`Hapus foto ${idx + 1}`}
                         className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white hover:bg-red-600 cursor-pointer"
                       >
@@ -663,12 +922,13 @@ export function VehicleFormModal({
         {/* Wizard Navigation Footer */}
         <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
           {wizardStep === 1 ? (
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" onClick={onClose} disabled={submitting}>
               Batal
             </Button>
           ) : (
             <Button
               variant="outline"
+              disabled={submitting}
               onClick={() => setWizardStep((s) => (s === 3 ? 2 : 1))}
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Kembali
@@ -676,16 +936,18 @@ export function VehicleFormModal({
           )}
 
           {wizardStep < 3 ? (
-            <Button type="button" onClick={handleWizardNext}>
+            <Button type="button" onClick={handleWizardNext} disabled={uploadingPhotos}>
               Lanjut <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           ) : (
-            <Button type="submit">
-              {vehicle
-                ? 'Simpan Perubahan'
-                : computedQcScore > 0
-                  ? 'Simpan Unit + QC'
-                  : 'Simpan Unit'}
+            <Button type="submit" disabled={submitting || uploadingPhotos}>
+              {submitting
+                ? 'Menyimpan…'
+                : vehicle
+                  ? 'Simpan Perubahan'
+                  : computedQcScore > 0
+                    ? 'Simpan Unit + QC'
+                    : 'Simpan Unit'}
             </Button>
           )}
         </div>
@@ -697,12 +959,15 @@ export function VehicleFormModal({
 export function VehicleSaleModal({
   vehicle,
   onClose,
+  canViewFinancials,
 }: {
-  vehicle: Vehicle | null;
+  vehicle: AdminVehicle | null;
   onClose: () => void;
+  canViewFinancials?: boolean;
 }) {
-  const { state, dispatch } = useShowroom();
-  const showFinancials = canViewFinancialCosts(state.activeRole);
+  const { props } = usePage<InertiaSharedProps>();
+  const role = props.auth.user?.role ?? 'sales';
+  const showFinancials = canViewFinancials ?? canViewFinancialCosts(role);
 
   const [buyerName, setBuyerName] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
@@ -721,9 +986,10 @@ export function VehicleSaleModal({
     setBuyerQuote('');
   }, [vehicle]);
 
-  const previewMargin = vehicle
-    ? dealPrice - vehicle.purchaseCost - vehicle.reconditioningCost
+  const totalCost = vehicle
+    ? (vehicle.purchaseCost ?? 0) + (vehicle.reconditioningCost ?? 0)
     : 0;
+  const previewMargin = vehicle ? dealPrice - totalCost : 0;
 
   const handleConfirmSale = (e: React.FormEvent) => {
     e.preventDefault();
@@ -736,19 +1002,7 @@ export function VehicleSaleModal({
       toast.error('Harga deal harus lebih dari Rp0.');
       return;
     }
-    dispatch({
-      type: 'MARK_VEHICLE_SOLD',
-      payload: {
-        vehicleId: vehicle.id,
-        buyerName,
-        buyerPhone,
-        dealPrice,
-        paymentMethod,
-        leasingPartner: paymentMethod === 'Kredit' ? leasingPartner : undefined,
-        buyerQuote,
-      },
-    });
-    toast.success(`${vehicle.model} ditandai SOLD! KPI Keuangan & Galeri Terjual langsung diperbarui.`);
+    toast.info('Endpoint closing transaksi SOLD akan diaktifkan pada Task 7.');
     onClose();
   };
 
@@ -817,7 +1071,7 @@ export function VehicleSaleModal({
               </Select>
             </div>
           )}
-          {showFinancials && (
+          {showFinancials && vehicle.purchaseCost !== null && (
             <div
               className={`rounded-xl border p-3 text-xs ${
                 previewMargin >= 0
@@ -831,7 +1085,7 @@ export function VehicleSaleModal({
               </div>
               {previewMargin < 0 && (
                 <p className="mt-1 text-[11px]">
-                  Perhatian: Harga deal di bawah total modal ({formatRupiah(vehicle.purchaseCost + vehicle.reconditioningCost)}).
+                  Perhatian: Harga deal di bawah total modal ({formatRupiah(totalCost)}).
                 </p>
               )}
             </div>
@@ -846,7 +1100,9 @@ export function VehicleSaleModal({
             />
           </div>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose}>Batal</Button>
+            <Button variant="outline" onClick={onClose}>
+              Batal
+            </Button>
             <Button type="submit">Konfirmasi Terjual (SOLD)</Button>
           </div>
         </form>

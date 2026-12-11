@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  compressImageToFile,
   computeScaledSize,
   DEFAULT_VEHICLE_PHOTOS,
   resolveVehiclePhotos,
@@ -23,5 +24,10 @@ describe('imageUpload helpers', () => {
     expect(resolveVehiclePhotos(['data:image/jpeg;base64,abc'])).toEqual([
       'data:image/jpeg;base64,abc',
     ]);
+  });
+
+  it('rejects non-image files in compressImageToFile', async () => {
+    const textFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    await expect(compressImageToFile(textFile)).rejects.toThrow('bukan gambar');
   });
 });

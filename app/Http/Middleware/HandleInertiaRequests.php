@@ -2,7 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\LeadStage;
+use App\Enums\VehicleStatus;
+use App\Models\Lead;
 use App\Models\ShowroomSetting;
+use App\Models\Vehicle;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -49,7 +53,10 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
             ],
             'settings' => ShowroomSetting::current()->toSharedArray(),
-            'navCounts' => null,        // will be wired in Task 6
+            'navCounts' => $user ? fn (): array => [
+                'readyVehiclesCount' => Vehicle::where('status', VehicleStatus::Ready)->count(),
+                'activeLeadsCount' => Lead::whereNotIn('stage', [LeadStage::Deal, LeadStage::Cancelled])->count(),
+            ] : null,
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

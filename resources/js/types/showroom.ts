@@ -117,6 +117,89 @@ export interface PublicVehicle {
   buyerQuote: string | null;
 }
 
+export interface AdminVehiclePhotoItem {
+  id: number;
+  url: string;
+  sortOrder: number;
+}
+
+export interface AdminSaleTransaction {
+  id: string;
+  vehicleId: string;
+  vehicleLabel: string;
+  brand: string;
+  buyerName: string;
+  buyerPhone: string | null;
+  dealPrice: number;
+  purchaseCost: number;
+  reconditioningCost: number;
+  netMargin: number;
+  paymentMethod: PaymentMethod;
+  leasingPartner: string | null;
+  soldAt: string;
+  daysToSell: number;
+  buyerQuote: string | null;
+}
+
+export interface AdminVehicle {
+  id: string;
+  slug: string;
+  code: string;
+  brand: string;
+  model: string;
+  variant: string;
+  year: number;
+  priceCash: number;
+  purchaseCost: number | null;
+  reconditioningCost: number | null;
+  creditMinDp: number | null;
+  creditInstallment: number | null;
+  creditTenor: number | null;
+  creditInsurance: CreditInsuranceType | null;
+  clickCount: number;
+  transmission: TransmissionType;
+  fuelType: FuelType;
+  mileageKm: number;
+  color: string;
+  bodyType: BodyType;
+  plateCode: string;
+  plateRegion: string;
+  taxExpiry: string | null;
+  taxStatus: 'Hidup' | 'Segera Jatuh Tempo';
+  status: VehicleStatus;
+  acquiredAt: string;
+  daysInShowroom: number;
+  inspectionScore: number;
+  inspectionChecklist: InspectionCategory[];
+  highlights: string[];
+  description: string;
+  photos: string[];
+  photoItems: AdminVehiclePhotoItem[];
+  featured: boolean;
+  createdAt: string;
+  soldAt: string | null;
+  buyerName: string | null;
+  buyerQuote: string | null;
+  soldPaymentMethod: PaymentMethod | null;
+  leasingPartner: string | null;
+  activeTransaction: AdminSaleTransaction | null;
+  leadsCount: number;
+}
+
+export interface AdminLead {
+  id: string;
+  customerName: string;
+  phone: string;
+  vehicleId: string | null;
+  vehicleLabel: string;
+  source: LeadSource;
+  stage: LeadStage;
+  offerPrice: number | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -130,10 +213,8 @@ export interface SharedFlash {
 }
 
 export interface SharedNavCounts {
-  readyVehicles: number;
-  activeLeads: number;
-  upcomingTestDrives: number;
-  pendingTradeIns: number;
+  readyVehiclesCount: number;
+  activeLeadsCount: number;
 }
 
 export interface InertiaSharedProps {
