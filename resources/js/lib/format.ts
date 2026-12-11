@@ -47,7 +47,10 @@ export function formatDateShort(iso: string): string {
   }).format(date);
 }
 
-export function daysUntil(isoDate: string, referenceIso = '2026-11-26'): number {
+export function daysUntil(
+  isoDate: string,
+  referenceIso = new Date().toISOString().slice(0, 10),
+): number {
   const target = new Date(isoDate).getTime();
   const ref = new Date(referenceIso).getTime();
   if (Number.isNaN(target) || Number.isNaN(ref)) return 999;

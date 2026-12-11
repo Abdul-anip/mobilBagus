@@ -3,6 +3,7 @@ import {
   buildWhatsAppMessage,
   calculateCreditEstimate,
   canViewFinancialCosts,
+  daysUntil,
   formatCompactRupiah,
   formatKm,
   formatRupiah,
@@ -76,5 +77,14 @@ describe('format and calculation utilities', () => {
     expect(canViewFinancialCosts('finance')).toBe(true);
     expect(canViewFinancialCosts('sales')).toBe(false);
     expect(canViewFinancialCosts('qc')).toBe(false);
+  });
+
+  it('computes daysUntil accurately with explicit and dynamic today default reference', () => {
+    expect(daysUntil('2026-12-20', '2026-12-10')).toBe(10);
+    expect(daysUntil('2026-12-05', '2026-12-10')).toBe(-5);
+    expect(daysUntil('invalid-date', '2026-12-10')).toBe(999);
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    expect(daysUntil(todayIso)).toBe(0);
   });
 });

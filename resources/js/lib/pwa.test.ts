@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  getCurrentPushEndpoint,
   getNotificationStatus,
   notifyAdminDevice,
   registerAdminServiceWorker,
   requestNotificationPermission,
+  subscribeAdminPush,
+  unsubscribeAdminPush,
+  urlBase64ToUint8Array,
 } from './pwa';
 
 describe('pwa helpers', () => {
@@ -73,5 +77,110 @@ describe('pwa helpers', () => {
 
     expect(result).toBe(false);
     expect(showNotification).not.toHaveBeenCalled();
+  });
+
+  it('converts URL-safe base64 VAPID public key to Uint8Array', () => {
+    // "SGVsbG8td29ybGQ_" -> base64 "SGVsbG8td29ybGQ/" -> "Hello-world?"
+    const bytes = urlBase64ToUint8Array('SGVsbG8td29ybGQ');
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(Array.from(bytes)).toEqual([72, 101, 108, 108, 111, 45, 119, 111, 114, 108, 100]);
+  });
+
+  it('returns null from getCurrentPushEndpoint when pushManager is unavailable', async () => {
+    expect(await getCurrentPushEndpoint({ getRegistration: async () => null })).toBeNull();
+    expect(await getCurrentPushEndpoint({ getRegistration: async () => ({}) })).toBeNull();
+  });
+
+  it('falls back gracefully when subscribing without VAPID key or PushManager support', async () => {
+    expect(await subscribeAdminPush(null)).toEqual({ ok: false, reason: 'missing_vapid_key' });
+
+    const unsupported = await subscribeAdminPush('SGVsbG8td29ybGQ', {
+      notifApi: { permission: 'granted' },
+      getRegistration: async () => null,
+    });
+    expect(unsupported).toEqual({ ok: false, reason: 'unsupported' });
+
+    const denied = await subscribeAdminPush('SGVsbG8td29ybGQ', {
+      notifApi: { permission: 'denied' },
+      getRegistration: async () => ({}),
+    });
+    expect(denied).toEqual({ ok: false, reason: 'denied' });
+  });
+
+  it('subscribes via PushManager and posts JSON subscription payload to /admin/push-subscriptions', async () => {
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/device-123';
+    const subscribe = vi.fn().mockResolvedValue({
+      endpoint,
+      toJSON: () => ({
+        endpoint,
+        keys: { p256dh: 'test-p256dh-key', auth: 'test-auth-token' },
+      }),
+      unsubscribe: vi.fn().mockResolvedValue(true),
+    });
+    const getSubscription = vi.fn().mockResolvedValue(null);
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true } as Response);
+
+    const result = await subscribeAdminPush('SGVsbG8td29ybGQ', {
+      notifApi: { permission: 'granted' },
+      getRegistration: async () => ({
+        pushManager: { getSubscription, subscribe },
+      }),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      csrfHeaders: { 'X-CSRF-TOKEN': 'csrf-token-123' },
+      contentEncoding: 'aes128gcm',
+    });
+
+    expect(result).toEqual({ ok: true, endpoint });
+    expect(subscribe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userVisibleOnly: true,
+        applicationServerKey: expect.any(Uint8Array),
+      }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      '/admin/push-subscriptions',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: expect.objectContaining({
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': 'csrf-token-123',
+        }),
+        body: JSON.stringify({
+          endpoint,
+          keys: { p256dh: 'test-p256dh-key', auth: 'test-auth-token' },
+          content_encoding: 'aes128gcm',
+        }),
+      }),
+    );
+  });
+
+  it('unsubscribes active push subscription and calls DELETE /admin/push-subscriptions', async () => {
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/device-logout';
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    const getSubscription = vi.fn().mockResolvedValue({
+      endpoint,
+      toJSON: () => ({ endpoint }),
+      unsubscribe,
+    });
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true } as Response);
+
+    const result = await unsubscribeAdminPush({
+      getRegistration: async () => ({
+        pushManager: { getSubscription, subscribe: vi.fn() },
+      }),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      csrfHeaders: { 'X-CSRF-TOKEN': 'csrf-token-123' },
+    });
+
+    expect(result).toEqual({ ok: true, endpoint });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      '/admin/push-subscriptions',
+      expect.objectContaining({
+        method: 'DELETE',
+        body: JSON.stringify({ endpoint }),
+      }),
+    );
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 });

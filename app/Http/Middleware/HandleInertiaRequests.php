@@ -61,7 +61,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
             ],
-            'vapidPublicKey' => null,   // will be wired in Task 8
+            'vapidPublicKey' => $user ? (config('webpush.vapid.public_key') ?: null) : null,
         ];
     }
 }

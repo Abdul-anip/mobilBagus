@@ -28,12 +28,15 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const targetUrl = (payload.data && payload.data.url) || payload.url || '/admin/leads';
+
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      data: { url: payload.url || '/admin/leads' },
+      icon: payload.icon || '/icons/icon-192.png',
+      badge: payload.badge || '/icons/icon-192.png',
+      tag: payload.tag,
+      data: { url: targetUrl },
     }),
   );
 });

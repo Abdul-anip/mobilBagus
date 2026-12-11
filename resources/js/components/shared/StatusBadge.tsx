@@ -1,5 +1,5 @@
 import { cn } from '../../lib/format';
-import type { LeadStage, TestDriveStatus, TradeInStatus, VehicleStatus } from '../../types/showroom';
+import type { LeadStage, VehicleStatus } from '../../types/showroom';
 
 const VEHICLE_STYLES: Record<VehicleStatus, { label: string; classes: string; dot: string }> = {
   READY: {
@@ -53,19 +53,4 @@ export const LEAD_STAGE_META: Record<LeadStage, { label: string; color: string }
   negotiation: { label: 'Negosiasi / DP', color: 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300' },
   deal: { label: 'Deal / Sold', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' },
   cancelled: { label: 'Batal', color: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400' },
-};
-
-export const TEST_DRIVE_STATUS_META: Record<TestDriveStatus, { label: string; color: string }> = {
-  pending: { label: 'Menunggu Konfirmasi', color: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' },
-  confirmed: { label: 'Terkonfirmasi', color: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300' },
-  completed: { label: 'Selesai', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' },
-  cancelled: { label: 'Dibatalkan', color: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400' },
-};
-
-export const TRADE_IN_STATUS_META: Record<TradeInStatus, { label: string; color: string }> = {
-  new: { label: 'Baru Masuk', color: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300' },
-  survey: { label: 'Survei Unit', color: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' },
-  approved: { label: 'Disetujui', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' },
-  converted: { label: 'Masuk Stok Coming Soon', color: 'bg-zinc-900 text-white dark:bg-zinc-200 dark:text-zinc-900' },
-  rejected: { label: 'Ditolak', color: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' },
 };

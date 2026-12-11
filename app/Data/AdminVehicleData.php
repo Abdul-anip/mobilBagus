@@ -121,7 +121,7 @@ class AdminVehicleData
         ];
     }
 
-    private static function resolvePhotoUrl(string $path): string
+    public static function resolvePhotoUrl(string $path): string
     {
         if (str_starts_with($path, '/') || str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
             return $path;
