@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   getCurrentPushEndpoint,
   getNotificationStatus,
   notifyAdminDevice,
+  readCsrfHeaders,
   registerAdminServiceWorker,
   requestNotificationPermission,
   subscribeAdminPush,
@@ -182,5 +183,59 @@ describe('pwa helpers', () => {
       }),
     );
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('prioritizes XSRF-TOKEN cookie over stale meta csrf-token during Inertia SPA sessions', async () => {
+    const fakeDocument = {
+      cookie: 'other=1; XSRF-TOKEN=fresh-cookie-token%3D%3D; theme=dark',
+      querySelector: vi.fn().mockReturnValue({ content: 'stale-meta-token' }),
+    };
+
+    expect(readCsrfHeaders(fakeDocument)).toEqual({
+      'X-XSRF-TOKEN': 'fresh-cookie-token==',
+    });
+
+    const metaOnlyDocument = {
+      cookie: 'other=1',
+      querySelector: vi.fn().mockReturnValue({ content: 'meta-fallback-token' }),
+    };
+
+    expect(readCsrfHeaders(metaOnlyDocument)).toEqual({
+      'X-CSRF-TOKEN': 'meta-fallback-token',
+    });
+
+    vi.stubGlobal('document', fakeDocument);
+
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/device-after-relogin';
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true } as Response);
+
+    const result = await subscribeAdminPush('SGVsbG8td29ybGQ', {
+      notifApi: { permission: 'granted' },
+      getRegistration: async () => ({
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue({
+            endpoint,
+            toJSON: () => ({
+              endpoint,
+              keys: { p256dh: 'p256dh-val', auth: 'auth-val' },
+            }),
+            unsubscribe: vi.fn().mockResolvedValue(true),
+          }),
+          subscribe: vi.fn(),
+        },
+      }),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      contentEncoding: 'aes128gcm',
+    });
+
+    expect(result).toEqual({ ok: true, endpoint });
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers['X-XSRF-TOKEN']).toBe('fresh-cookie-token==');
+    expect(headers['X-CSRF-TOKEN']).toBeUndefined();
   });
 });

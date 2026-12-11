@@ -136,22 +136,27 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuf
   return outputArray;
 }
 
-function readCsrfHeaders(): Record<string, string> {
-  if (typeof document === 'undefined') return {};
+interface DocumentCsrfLike {
+  cookie: string;
+  querySelector: (selectors: string) => { content?: string } | null;
+}
 
-  const headers: Record<string, string> = {};
-  const metaToken = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
-  if (metaToken) {
-    headers['X-CSRF-TOKEN'] = metaToken;
-    return headers;
-  }
+export function readCsrfHeaders(
+  doc: DocumentCsrfLike | undefined = typeof document !== 'undefined' ? document : undefined,
+): Record<string, string> {
+  if (!doc) return {};
 
-  const xsrfMatch = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+  const xsrfMatch = doc.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
   if (xsrfMatch?.[1]) {
-    headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfMatch[1]);
+    return { 'X-XSRF-TOKEN': decodeURIComponent(xsrfMatch[1]) };
   }
 
-  return headers;
+  const metaToken = doc.querySelector('meta[name="csrf-token"]')?.content;
+  if (metaToken) {
+    return { 'X-CSRF-TOKEN': metaToken };
+  }
+
+  return {};
 }
 
 function detectSupportedContentEncoding(): 'aes128gcm' | 'aesgcm' {
