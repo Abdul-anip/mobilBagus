@@ -1,10 +1,13 @@
 <?php
 
 use App\Http\Controllers\Admin\AuthController;
+use App\Http\Controllers\Customer\CatalogController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', fn () => Inertia::render('HealthPage'))->name('home');
+Route::get('/', [CatalogController::class, 'index'])->name('home');
+Route::get('/mobil/{slug}', [CatalogController::class, 'show'])->name('vehicles.show');
+Route::get('/terjual', [CatalogController::class, 'sold'])->name('vehicles.sold');
 
 Route::prefix('admin')->group(function (): void {
     Route::middleware('guest')->group(function (): void {

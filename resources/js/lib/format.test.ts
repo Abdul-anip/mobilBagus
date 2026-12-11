@@ -57,6 +57,20 @@ describe('format and calculation utilities', () => {
     expect(result.message).toContain('Rp228.000.000');
   });
 
+  it('builds a price-free similar-unit message when priceCash is null (SOLD)', () => {
+    const result = buildWhatsAppMessage({
+      brand: 'Honda',
+      model: 'HR-V',
+      variant: '1.5 SE CVT',
+      year: 2020,
+      priceCash: null,
+      plateCode: 'BA',
+    });
+    expect(result.message).toContain('Honda HR-V 1.5 SE CVT (2020)');
+    expect(result.message).not.toContain('Rp0');
+    expect(result.message).toContain('serupa');
+  });
+
   it('restricts HPP/margin visibility to owner and finance roles only', () => {
     expect(canViewFinancialCosts('owner')).toBe(true);
     expect(canViewFinancialCosts('finance')).toBe(true);

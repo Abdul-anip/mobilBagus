@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { UserRole, Vehicle } from '../types/showroom';
+import type { PublicVehicle, UserRole } from '../types/showroom';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -101,14 +101,22 @@ export function calculateCreditEstimate(
 }
 
 export function buildWhatsAppMessage(
-  vehicle: Pick<Vehicle, 'brand' | 'model' | 'variant' | 'year' | 'priceCash' | 'plateCode'>,
+  vehicle: Pick<PublicVehicle, 'brand' | 'model' | 'variant' | 'year' | 'plateCode'> & {
+    priceCash?: number | null;
+  },
   customNote?: string,
   waNumber = '628126718086',
 ): { url: string; message: string } {
-  const baseLine = `Halo Bang Putra MOBILBAGUS Padang, saya tertarik dengan unit ${vehicle.brand} ${vehicle.model} ${vehicle.variant} (${vehicle.year}) Plat ${vehicle.plateCode} harga ${formatRupiah(vehicle.priceCash)}.`;
+  const unitLabel = `${vehicle.brand} ${vehicle.model} ${vehicle.variant} (${vehicle.year}) Plat ${vehicle.plateCode}`;
+  const baseLine =
+    vehicle.priceCash != null
+      ? `Halo Bang Putra MOBILBAGUS Padang, saya tertarik dengan unit ${unitLabel} harga ${formatRupiah(vehicle.priceCash)}.`
+      : `Halo Bang Putra MOBILBAGUS Padang, saya tertarik mencari unit serupa ${unitLabel}.`;
   const message = customNote?.trim()
     ? `${baseLine}\n\nCatatan: ${customNote.trim()}`
-    : `${baseLine} Apakah unit masih tersedia untuk cek langsung di Jl. Belanti Raya No. 5?`;
+    : vehicle.priceCash != null
+      ? `${baseLine} Apakah unit masih tersedia untuk cek langsung di Jl. Belanti Raya No. 5?`
+      : `${baseLine} Apakah ada unit sejenis yang tersedia di showroom?`;
   return {
     message,
     url: `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`,

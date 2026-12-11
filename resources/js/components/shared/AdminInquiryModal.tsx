@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react';
+import { usePage } from '@inertiajs/react';
 import { Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { buildWhatsAppMessage } from '../../lib/format';
 import { notifyAdminDevice } from '../../lib/pwa';
-import { useShowroom } from '../../store/ShowroomContext';
-import type { Vehicle } from '../../types/showroom';
+import type { InertiaSharedProps, PublicVehicle } from '../../types/showroom';
 import { Button, Input, Modal, Textarea } from '../ui/primitives';
 
 interface AdminInquiryModalProps {
   open: boolean;
   onClose: () => void;
-  vehicle?: Vehicle | null;
+  vehicle?: PublicVehicle | null;
+  onSubmitInquiry?: (payload: {
+    customerName: string;
+    phone: string;
+    vehicleId?: string;
+    vehicleLabel: string;
+    notes: string;
+  }) => void;
 }
 
-export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalProps) {
-  const { state, dispatch } = useShowroom();
+export function AdminInquiryModal({ open, onClose, vehicle, onSubmitInquiry }: AdminInquiryModalProps) {
+  const { settings } = usePage<InertiaSharedProps>().props;
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
@@ -26,13 +33,13 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
   useEffect(() => {
     if (!open) return;
     if (vehicle) {
-      setMessage(buildWhatsAppMessage(vehicle, undefined, state.settings.whatsappNumber).message);
+      setMessage(buildWhatsAppMessage(vehicle, undefined, settings.whatsappNumber).message);
     } else {
       setMessage(
-        `Halo ${state.settings.picName} (${state.settings.brandName}), saya ingin konsultasi mengenai unit mobil bekas yang tersedia.`,
+        `Halo ${settings.picName} (${settings.brandName}), saya ingin konsultasi mengenai unit mobil bekas yang tersedia.`,
       );
     }
-  }, [open, vehicle, state.settings.brandName, state.settings.picName, state.settings.whatsappNumber]);
+  }, [open, vehicle, settings.brandName, settings.picName, settings.whatsappNumber]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,28 +48,27 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
     const cleanMessage = message.trim();
     if (!cleanName || !cleanPhone) return;
 
-    dispatch({
-      type: 'CREATE_LEAD',
-      payload: {
+    if (onSubmitInquiry) {
+      onSubmitInquiry({
         customerName: cleanName,
         phone: cleanPhone,
         vehicleId: vehicle?.id,
         vehicleLabel,
-        source: 'Website WA',
         notes: cleanMessage || `Pesan masuk untuk ${vehicleLabel}.`,
-      },
-    });
+      });
+    } else {
+      await notifyAdminDevice({
+        title: `Pesan Baru dari ${cleanName}`,
+        body: `${vehicleLabel} · ${cleanMessage.slice(0, 120)}`,
+        url: '/admin/leads',
+        tag: `mobilbagus-lead-${Date.now()}`,
+      });
 
-    await notifyAdminDevice({
-      title: `Pesan Baru dari ${cleanName}`,
-      body: `${vehicleLabel} · ${cleanMessage.slice(0, 120)}`,
-      url: '/admin/leads',
-      tag: `mobilbagus-lead-${Date.now()}`,
-    });
+      toast.success(
+        `Pesan terkirim ke Dashboard Admin! ${settings.picName} akan menghubungi Anda via WhatsApp.`,
+      );
+    }
 
-    toast.success(
-      `Pesan terkirim ke Dashboard Admin! ${state.settings.picName} akan menghubungi Anda via WhatsApp.`,
-    );
     setCustomerName('');
     setPhone('');
     onClose();
@@ -72,8 +78,8 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
     <Modal
       open={open}
       onClose={onClose}
-      title={`Kirim Pesan ke Admin (${state.settings.picName})`}
-      subtitle={vehicle ? vehicleLabel : `${state.settings.brandName} Padang · Balasan via WhatsApp`}
+      title={`Kirim Pesan ke Admin (${settings.picName})`}
+      subtitle={vehicle ? vehicleLabel : `${settings.brandName} Padang · Balasan via WhatsApp`}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">

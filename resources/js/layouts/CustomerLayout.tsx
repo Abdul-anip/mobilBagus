@@ -1,40 +1,60 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, router, usePage } from '@inertiajs/react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Award, Car, Heart, MapPin, MessageCircle } from 'lucide-react';
 import { cn } from '../lib/format';
-import { useShowroom } from '../store/ShowroomContext';
+import { useWishlist } from '../hooks/useWishlist';
+import type { InertiaSharedProps } from '../types/showroom';
 import { AppModeSwitcher } from '../components/shared/AppModeSwitcher';
 import { AdminInquiryModal } from '../components/shared/AdminInquiryModal';
+import { FlashToaster } from '../components/shared/FlashToaster';
 import { Logo3D } from '../components/shared/Logo3D';
 import { PageTransition } from '../components/shared/PageTransition';
 
-export function CustomerLayout() {
+export function CustomerLayout({ children }: { children: React.ReactNode }) {
   const [inquiryOpen, setInquiryOpen] = useState(false);
-  const { state } = useShowroom();
-  const location = useLocation();
-  const navigate = useNavigate();
+  const { url, props } = usePage<InertiaSharedProps>();
+  const { auth, settings } = props;
+  const { wishlistCount } = useWishlist();
   const prefersReducedMotion = useReducedMotion();
 
-  const isVehicleDetail = location.pathname.startsWith('/mobil/');
-  const isWishlistView = location.pathname === '/' && new URLSearchParams(location.search).get('wishlist') === '1';
-  const isCatalogActive = location.pathname === '/' && !isWishlistView;
-  const isSoldActive = location.pathname === '/terjual';
-  const pageKey = isWishlistView ? '/?wishlist=1' : location.pathname;
+  const [pathname, search = ''] = url.split('?');
+  const isVehicleDetail = pathname.startsWith('/mobil/');
+  const isWishlistView = pathname === '/' && new URLSearchParams(search).get('wishlist') === '1';
+  const isCatalogActive = pathname === '/' && !isWishlistView;
+  const isSoldActive = pathname === '/terjual';
+  const pageKey = isWishlistView ? '/?wishlist=1' : pathname;
+  const isAdminAuthenticated = Boolean(auth?.user);
+
   const pillTransition = prefersReducedMotion
     ? { duration: 0 }
     : { type: 'spring' as const, stiffness: 420, damping: 32 };
 
+  const handleToggleWishlistView = () => {
+    const target = isWishlistView ? '/' : '/?wishlist=1';
+    router.visit(target, {
+      preserveState: pathname === '/',
+      preserveScroll: pathname === '/',
+    });
+  };
+
+  const instagramSlug = settings.instagramHandle.replace(/^@/, '');
+  const tiktokHandle = settings.tiktokHandle.startsWith('@')
+    ? settings.tiktokHandle
+    : `@${settings.tiktokHandle}`;
+
   return (
     <div className="flex min-h-dvh flex-col bg-[#F6F7F9] text-[#111827]">
+      <FlashToaster />
+
       {/* Mobile Sticky Obsidian Header (< md) */}
       <header className="sticky top-0 z-40 border-b border-zinc-800/90 bg-[#0D0D0F]/95 text-white backdrop-blur-md pt-safe px-safe md:hidden">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-3 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5 shrink-0">
+          <Link href="/" className="flex items-center gap-2.5 shrink-0">
             <Logo3D className="h-[30px] sm:h-9" alt="MOBILBAGUS Logo" />
             <div className="hidden sm:block leading-tight">
               <span className="font-display text-sm font-bold tracking-wider text-white">
-                {state.settings.brandName}
+                {settings.brandName}
               </span>
               <span className="block text-[10px] tracking-widest text-zinc-400">
                 PADANG SHOWROOM
@@ -42,7 +62,7 @@ export function CustomerLayout() {
             </div>
           </Link>
 
-          <AppModeSwitcher darkSurface />
+          {isAdminAuthenticated && <AppModeSwitcher darkSurface />}
         </div>
       </header>
 
@@ -51,12 +71,12 @@ export function CustomerLayout() {
         <div className="pointer-events-auto flex w-max max-w-full items-center gap-1.5 rounded-full border border-white/15 bg-[#0D0D0F]/82 px-2 py-1.5 text-white ring-1 ring-black/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_16px_40px_-8px_rgba(0,0,0,0.42),0_4px_12px_-2px_rgba(0,0,0,0.2)] backdrop-blur-xl backdrop-saturate-150">
           {/* Brand */}
           <Link
-            to="/"
+            href="/"
             className="flex shrink-0 items-center gap-2 rounded-full py-1 pl-2 pr-2.5 transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
           >
             <Logo3D className="h-7" alt="MOBILBAGUS Logo" />
             <span className="hidden font-display text-xs font-bold tracking-wider text-white lg:inline">
-              {state.settings.brandName}
+              {settings.brandName}
             </span>
           </Link>
 
@@ -65,7 +85,7 @@ export function CustomerLayout() {
           {/* Desktop Dynamic Island Nav Pills (Gaya B: Icon + Label Always Visible, Sliding Active Pill) */}
           <nav aria-label="Navigasi Utama" className="flex items-center gap-1">
             <Link
-              to="/"
+              href="/"
               aria-current={isCatalogActive ? 'page' : undefined}
               className={cn(
                 'relative inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
@@ -83,33 +103,28 @@ export function CustomerLayout() {
               <span className="relative z-10 whitespace-nowrap">Katalog</span>
             </Link>
 
-            <NavLink
-              to="/terjual"
-              className={({ isActive }) =>
-                cn(
-                  'relative inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
-                  isActive ? 'text-[#0D0D0F]' : 'text-zinc-300 hover:bg-white/8 hover:text-white',
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  {isActive && (
-                    <motion.span
-                      layoutId="customer-island-pill"
-                      transition={pillTransition}
-                      className="absolute inset-0 rounded-full bg-white shadow-xs"
-                    />
-                  )}
-                  <Award className="relative z-10 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="relative z-10 whitespace-nowrap">Terjual</span>
-                </>
+            <Link
+              href="/terjual"
+              aria-current={isSoldActive ? 'page' : undefined}
+              className={cn(
+                'relative inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
+                isSoldActive ? 'text-[#0D0D0F]' : 'text-zinc-300 hover:bg-white/8 hover:text-white',
               )}
-            </NavLink>
+            >
+              {isSoldActive && (
+                <motion.span
+                  layoutId="customer-island-pill"
+                  transition={pillTransition}
+                  className="absolute inset-0 rounded-full bg-white shadow-xs"
+                />
+              )}
+              <Award className="relative z-10 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="relative z-10 whitespace-nowrap">Terjual</span>
+            </Link>
 
             <button
               type="button"
-              onClick={() => navigate(isWishlistView ? '/' : '/?wishlist=1')}
+              onClick={handleToggleWishlistView}
               aria-label="Favorit"
               aria-pressed={isWishlistView}
               className={cn(
@@ -129,14 +144,14 @@ export function CustomerLayout() {
                 aria-hidden="true"
               />
               <span className="relative z-10 whitespace-nowrap">Favorit</span>
-              {state.wishlistIds.length > 0 && (
+              {wishlistCount > 0 && (
                 <span
                   className={cn(
                     'relative z-10 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums',
                     isWishlistView ? 'bg-[#0D0D0F] text-white' : 'bg-white/15 text-white',
                   )}
                 >
-                  {state.wishlistIds.length}
+                  {wishlistCount}
                 </span>
               )}
             </button>
@@ -156,7 +171,7 @@ export function CustomerLayout() {
               <span>Hubungi Admin</span>
             </button>
 
-            <AppModeSwitcher darkSurface />
+            {isAdminAuthenticated && <AppModeSwitcher darkSurface />}
           </div>
         </div>
       </header>
@@ -164,7 +179,7 @@ export function CustomerLayout() {
       {/* Main Content */}
       <main className="flex-1">
         <PageTransition transitionKey={pageKey}>
-          <Outlet />
+          {children}
         </PageTransition>
       </main>
 
@@ -176,7 +191,7 @@ export function CustomerLayout() {
         >
           <div className="flex items-center gap-1 max-[360px]:gap-0.5">
             <Link
-              to="/"
+              href="/"
               aria-label="Katalog Mobil"
               aria-current={isCatalogActive ? 'page' : undefined}
               className={cn(
@@ -205,7 +220,7 @@ export function CustomerLayout() {
             </Link>
 
             <Link
-              to="/terjual"
+              href="/terjual"
               aria-label="Unit Terjual"
               aria-current={isSoldActive ? 'page' : undefined}
               className={cn(
@@ -235,7 +250,7 @@ export function CustomerLayout() {
 
             <button
               type="button"
-              onClick={() => navigate(isWishlistView ? '/' : '/?wishlist=1')}
+              onClick={handleToggleWishlistView}
               aria-label="Favorit"
               aria-pressed={isWishlistView}
               className={cn(
@@ -257,9 +272,9 @@ export function CustomerLayout() {
                   className={cn('h-[18px] w-[18px] shrink-0', isWishlistView && 'fill-current')}
                   aria-hidden="true"
                 />
-                {!isWishlistView && state.wishlistIds.length > 0 && (
+                {!isWishlistView && wishlistCount > 0 && (
                   <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0D0D0F] px-1 text-[9px] font-bold text-white ring-2 ring-white tabular-nums">
-                    {state.wishlistIds.length}
+                    {wishlistCount}
                   </span>
                 )}
               </span>
@@ -295,7 +310,7 @@ export function CustomerLayout() {
             <div className="flex items-center gap-3">
               <img src="/mobilbagus-logo.png" alt="MOBILBAGUS" className="h-10 w-auto object-contain" />
               <div>
-                <p className="font-display text-base font-bold text-white">{state.settings.brandName}</p>
+                <p className="font-display text-base font-bold text-white">{settings.brandName}</p>
                 <p className="text-xs text-zinc-400">Showroom Mobil Bekas Berkualitas & Terinspeksi</p>
               </div>
             </div>
@@ -312,13 +327,13 @@ export function CustomerLayout() {
             <ul className="mt-3 space-y-2 text-xs">
               <li className="flex items-start gap-2">
                 <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                <span>{state.settings.address}</span>
+                <span>{settings.address}</span>
               </li>
-              <li>{state.settings.operatingHours}</li>
+              <li>{settings.operatingHours}</li>
               <li className="flex items-center gap-2 pt-0.5">
                 <MessageCircle className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
                 <span>
-                  WhatsApp: <span className="font-semibold text-white">{state.settings.whatsappDisplay}</span> ({state.settings.picName})
+                  WhatsApp: <span className="font-semibold text-white">{settings.whatsappDisplay}</span> ({settings.picName})
                 </span>
               </li>
             </ul>
@@ -331,27 +346,27 @@ export function CustomerLayout() {
             <ul className="mt-3 space-y-2 text-xs">
               <li>
                 <a
-                  href="https://www.instagram.com/mobilbaguspadang/"
+                  href={`https://www.instagram.com/${instagramSlug}/`}
                   target="_blank"
                   rel="noreferrer"
                   className="hover:text-white transition"
                 >
-                  Instagram {state.settings.instagramHandle}
+                  Instagram {settings.instagramHandle}
                 </a>
               </li>
               <li>
                 <a
-                  href="https://www.tiktok.com/@mobilbagus01"
+                  href={`https://www.tiktok.com/${tiktokHandle}`}
                   target="_blank"
                   rel="noreferrer"
                   className="hover:text-white transition"
                 >
-                  TikTok {state.settings.tiktokHandle}
+                  TikTok {settings.tiktokHandle}
                 </a>
               </li>
               <li>
                 <a
-                  href={state.settings.mapsUrl}
+                  href={settings.mapsUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="hover:text-white transition"
@@ -360,12 +375,12 @@ export function CustomerLayout() {
                 </a>
               </li>
               <li>
-                <Link to="/terjual" className="hover:text-white transition-colors">
+                <Link href="/terjual" className="hover:text-white transition-colors">
                   Galeri Unit Terjual
                 </Link>
               </li>
               <li>
-                <Link to="/admin" className="text-zinc-300 underline-offset-4 hover:underline">
+                <Link href="/admin" className="text-zinc-300 underline-offset-4 hover:underline">
                   Buka Panel Pemilik →
                 </Link>
               </li>
@@ -373,7 +388,7 @@ export function CustomerLayout() {
           </div>
         </div>
         <div className="border-t border-zinc-800/80 py-4 text-center text-[11px] text-zinc-500">
-          © 2026 {state.settings.brandName} Padang
+          © 2026 {settings.brandName} Padang
         </div>
       </footer>
 

@@ -1,11 +1,10 @@
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, usePage } from '@inertiajs/react';
 import { LayoutDashboard, Store } from 'lucide-react';
 import { cn } from '../../lib/format';
 
 export function AppModeSwitcher({ darkSurface = true }: { darkSurface?: boolean }) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const isAdmin = location.pathname.startsWith('/admin');
+  const { url } = usePage();
+  const isAdmin = url.startsWith('/admin');
 
   return (
     <div
@@ -16,9 +15,8 @@ export function AppModeSwitcher({ darkSurface = true }: { darkSurface?: boolean 
           : 'border-zinc-200 bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
       )}
     >
-      <button
-        type="button"
-        onClick={() => navigate('/')}
+      <Link
+        href="/"
         className={cn(
           'inline-flex min-h-[32px] sm:min-h-0 items-center gap-1 sm:gap-1.5 rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 transition cursor-pointer',
           !isAdmin
@@ -31,10 +29,9 @@ export function AppModeSwitcher({ darkSurface = true }: { darkSurface?: boolean 
         <Store className="h-3.5 w-3.5" />
         <span className="sm:hidden">Web</span>
         <span className="hidden sm:inline">Web Pelanggan</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => navigate('/admin')}
+      </Link>
+      <Link
+        href="/admin"
         className={cn(
           'inline-flex min-h-[32px] sm:min-h-0 items-center gap-1 sm:gap-1.5 rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 transition cursor-pointer',
           isAdmin
@@ -48,7 +45,7 @@ export function AppModeSwitcher({ darkSurface = true }: { darkSurface?: boolean 
       >
         <LayoutDashboard className="h-3.5 w-3.5" />
         <span>Admin</span>
-      </button>
+      </Link>
     </div>
   );
 }

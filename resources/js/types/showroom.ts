@@ -81,6 +81,72 @@ export interface Vehicle {
   leasingPartner?: string;
 }
 
+export interface PublicVehicle {
+  id: string;
+  slug: string;
+  code: string;
+  brand: string;
+  model: string;
+  variant: string;
+  year: number;
+  priceCash: number | null;
+  creditMinDp: number | null;
+  creditInstallment: number | null;
+  creditTenor: number | null;
+  creditInsurance: CreditInsuranceType | null;
+  transmission: TransmissionType;
+  fuelType: FuelType;
+  mileageKm: number;
+  color: string;
+  bodyType: BodyType;
+  plateCode: string;
+  plateRegion: string;
+  taxExpiry: string | null;
+  taxStatus: 'Hidup' | 'Segera Jatuh Tempo';
+  status: VehicleStatus;
+  daysInShowroom: number;
+  inspectionScore: number;
+  inspectionChecklist: InspectionCategory[];
+  highlights: string[];
+  description: string;
+  photos: string[];
+  featured: boolean;
+  createdAt: string;
+  soldAt: string | null;
+  buyerName: string | null;
+  buyerQuote: string | null;
+}
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+}
+
+export interface SharedFlash {
+  success?: string | null;
+  error?: string | null;
+}
+
+export interface SharedNavCounts {
+  readyVehicles: number;
+  activeLeads: number;
+  upcomingTestDrives: number;
+  pendingTradeIns: number;
+}
+
+export interface InertiaSharedProps {
+  [key: string]: unknown;
+  auth: {
+    user: AuthUser | null;
+  };
+  settings: ShowroomSettings;
+  navCounts: SharedNavCounts | null;
+  flash: SharedFlash;
+  vapidPublicKey: string | null;
+}
+
 export interface Lead {
   id: string;
   customerName: string;

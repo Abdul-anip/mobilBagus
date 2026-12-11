@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    public function test_the_application_returns_a_successful_inertia_health_response(): void
+    use RefreshDatabase;
+
+    public function test_the_application_returns_a_successful_inertia_home_catalog_response(): void
     {
         $response = $this->get('/');
 
@@ -16,7 +19,7 @@ class ExampleTest extends TestCase
             ->assertSee('href="/manifest.webmanifest"', false)
             ->assertSee('content="black-translucent"', false)
             ->assertInertia(fn (Assert $page) => $page
-                ->component('HealthPage')
+                ->component('customer/HomeCatalogPage')
                 ->where('auth.user', null)
                 ->where('settings.brandName', 'MOBILBAGUS')
                 ->where('settings.whatsappNumber', '628126718086')
@@ -24,6 +27,7 @@ class ExampleTest extends TestCase
                 ->where('flash.success', null)
                 ->where('flash.error', null)
                 ->where('vapidPublicKey', null)
+                ->has('vehicles')
             );
     }
 }
