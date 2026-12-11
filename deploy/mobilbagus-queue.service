@@ -1,0 +1,30 @@
+# MOBILBAGUS Padang — Laravel Database Queue Worker (VAPID Web Push)
+#
+# Setup instructions on Ubuntu Linux VPS:
+#   sudo cp /var/www/mobilbagus/deploy/mobilbagus-queue.service /etc/systemd/system/mobilbagus-queue.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now mobilbagus-queue
+#   sudo systemctl status mobilbagus-queue
+#
+# After deploying new application code:
+#   php /var/www/mobilbagus/artisan queue:restart
+
+[Unit]
+Description=MOBILBAGUS Padang Laravel Queue Worker
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/mobilbagus
+ExecStart=/usr/bin/php /var/www/mobilbagus/artisan queue:work database --sleep=3 --tries=3 --max-time=3600
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
