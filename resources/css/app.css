@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+@source "../js/**/*.{ts,tsx}";
+@source "../views/**/*.blade.php";
+@source "../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php";
+@source "../../storage/framework/views/*.php";
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {

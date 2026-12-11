@@ -1,20 +1,44 @@
 # Dependencies
 node_modules
+/node_modules
+/vendor
 
 # Build outputs
 dist
 dist-ssr
+/public/build
+/public/hot
+/public/storage
 
-# Local env & caches
+# Local env, keys & caches
 .env
+.env.backup
+.env.production
 .env.local
 .vite
 .vercel
+/storage/*.key
+/storage/pail
+/.phpunit.cache
+.phpunit.result.cache
+.phpactor.json
+/auth.json
+Homestead.json
+Homestead.yaml
 
 # Logs & OS files
 *.log
+npm-debug.log
+yarn-error.log
 .DS_Store
 Thumbs.db
+
+# IDE
+/.fleet
+/.idea
+/.nova
+/.vscode
+/.zed
 
 # Agent & SDD scratch
 .superpowers/
