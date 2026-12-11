@@ -1,0 +1,21 @@
+# Dependencies
+node_modules
+
+# Build outputs
+dist
+dist-ssr
+
+# Local env & caches
+.env
+.env.local
+.vite
+.vercel
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Agent & SDD scratch
+.superpowers/
+.ecc/

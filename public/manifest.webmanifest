@@ -1,0 +1,27 @@
+{
+  "id": "/admin",
+  "name": "MOBILBAGUS Admin Command Center",
+  "short_name": "MOBILBAGUS Admin",
+  "description": "Dashboard operasional showroom MOBILBAGUS Padang — leads, stok unit, inspeksi, dan notifikasi pesan pelanggan.",
+  "start_url": "/admin",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0D0D0F",
+  "background_color": "#0D0D0F",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

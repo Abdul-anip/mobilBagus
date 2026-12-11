@@ -1,0 +1,247 @@
+import { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  BarChart3,
+  Car,
+  ChevronLeft,
+  ChevronRight,
+  LayoutDashboard,
+  Moon,
+  Settings,
+  Sun,
+  Users,
+} from 'lucide-react';
+import { cn } from '../lib/format';
+import { useShowroom } from '../store/ShowroomContext';
+import { AppModeSwitcher } from '../components/shared/AppModeSwitcher';
+import { Logo3D } from '../components/shared/Logo3D';
+import { PageTransition } from '../components/shared/PageTransition';
+
+export function AdminLayout() {
+  const [collapsed, setCollapsed] = useState(false);
+  const { state, dispatch, selectors } = useShowroom();
+  const location = useLocation();
+  const prefersReducedMotion = useReducedMotion();
+  const pillTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : { type: 'spring' as const, stiffness: 420, damping: 32 };
+
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) return;
+    meta.content = state.adminDarkMode ? '#121215' : '#FFFFFF';
+    return () => {
+      meta.content = '#0D0D0F';
+    };
+  }, [state.adminDarkMode]);
+
+  const navItems = [
+    { to: '/admin', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard, end: true },
+    { to: '/admin/inventory', label: 'Stok Unit', shortLabel: 'Stok', icon: Car, badge: selectors.readyVehicles.length },
+    { to: '/admin/leads', label: 'Leads & Minat', shortLabel: 'Leads', icon: Users, badge: selectors.activeLeadsCount },
+    { to: '/admin/analitik', label: 'Analitik', shortLabel: 'Analitik', icon: BarChart3 },
+    { to: '/admin/settings', label: 'Pengaturan', shortLabel: 'Setelan', icon: Settings },
+  ];
+
+  // Mobile floating dock: symmetric 5 items with Stok emphasized in the center
+  const mobileDockItems = [
+    { ...navItems[1], isCenter: false },
+    { ...navItems[2], isCenter: false },
+    { ...navItems[0], isCenter: true },
+    { ...navItems[3], isCenter: false },
+    { ...navItems[4], isCenter: false },
+  ];
+
+  return (
+    <div className={cn(state.adminDarkMode && 'dark')}>
+      <div className="flex min-h-dvh bg-[#F6F7F9] text-zinc-900 transition-colors dark:bg-[#0B0B0D] dark:text-zinc-100">
+        {/* Desktop Collapsible Obsidian Sidebar */}
+        <aside
+          className={cn(
+            'hidden shrink-0 flex-col border-r border-zinc-800 bg-[#0D0D0F] text-white transition-[width] duration-200 lg:sticky lg:top-0 lg:flex lg:h-screen',
+            collapsed ? 'w-[74px]' : 'w-64',
+          )}
+        >
+          <div className="flex h-16 items-center justify-between border-b border-zinc-800 px-3.5">
+            <Link to="/admin" className="flex items-center gap-2.5">
+              <Logo3D className={collapsed ? 'h-4' : 'h-8'} alt="MOBILBAGUS" />
+              {!collapsed && (
+                <div className="leading-tight truncate">
+                  <span className="font-display text-xs font-bold tracking-wider text-white">
+                    {state.settings.brandName}
+                  </span>
+                  <span className="block text-[10px] text-zinc-400">Panel Pemilik</span>
+                </div>
+              )}
+            </Link>
+            <button
+              type="button"
+              onClick={() => setCollapsed((v) => !v)}
+              aria-label="Toggle sidebar"
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
+            >
+              {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            </button>
+          </div>
+
+          <nav className="flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-4">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    cn(
+                      'group flex min-h-[42px] items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition',
+                      isActive
+                        ? 'bg-white text-[#0D0D0F] shadow-xs'
+                        : 'text-zinc-400 hover:bg-zinc-800/80 hover:text-white',
+                    )
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span className="flex items-center gap-2.5 truncate">
+                        <Icon
+                          className={cn(
+                            'h-4 w-4 shrink-0',
+                            isActive ? 'text-[#0D0D0F]' : 'text-zinc-400 group-hover:text-white',
+                          )}
+                        />
+                        {!collapsed && <span className="truncate">{item.label}</span>}
+                      </span>
+                      {!collapsed && item.badge !== undefined && item.badge > 0 && (
+                        <span
+                          className={cn(
+                            'rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums',
+                            isActive ? 'bg-[#0D0D0F] text-white' : 'bg-zinc-800 text-zinc-300',
+                          )}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
+          </nav>
+
+          {!collapsed && (
+            <div className="border-t border-zinc-800 p-3.5">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3">
+                <p className="text-[11px] font-semibold text-white">Showroom Padang</p>
+                <p className="mt-0.5 text-[10px] text-zinc-400 truncate">{state.settings.address}</p>
+              </div>
+            </div>
+          )}
+        </aside>
+
+        {/* Main Workspace */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/95 pt-safe px-safe backdrop-blur-md dark:border-zinc-800 dark:bg-[#121215]/95">
+            <div className="flex h-16 items-center justify-between gap-2 px-3 sm:px-6">
+              <Link to="/admin" className="flex min-w-0 items-center gap-2 lg:hidden">
+                <Logo3D className="h-7 shrink-0" alt="MOBILBAGUS" />
+                <span className="hidden truncate font-display text-xs font-bold tracking-wider text-zinc-900 dark:text-white sm:inline">
+                  {state.settings.brandName}
+                </span>
+              </Link>
+              <div className="hidden lg:block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                Panel Pemilik Showroom
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: 'TOGGLE_ADMIN_DARK_MODE' })}
+                  aria-label="Ganti tema Admin"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:h-10 sm:w-10 cursor-pointer"
+                >
+                  {state.adminDarkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                </button>
+
+                <AppModeSwitcher darkSurface={false} />
+              </div>
+            </div>
+          </header>
+
+          <main className="mx-auto w-full max-w-[1440px] flex-1 pt-4 pb-32 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:p-6 lg:pb-6">
+            <PageTransition transitionKey={location.pathname}>
+              <Outlet />
+            </PageTransition>
+          </main>
+
+          {/* Admin Mobile Floating Frosted-Glass Capsule Navigation Dock (Stok Centered & Emphasized) */}
+          <nav
+            aria-label="Navigasi Admin Mobile"
+            className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-1/2 z-30 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-full border border-white/80 bg-white/75 p-1.5 max-[360px]:p-1 ring-1 ring-black/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_14px_34px_-6px_rgba(13,13,15,0.18),0_4px_12px_-2px_rgba(13,13,15,0.08)] backdrop-blur-xl backdrop-saturate-150 dark:border-white/15 dark:bg-[#18181B]/75 dark:ring-black/40 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_14px_34px_-6px_rgba(0,0,0,0.55)] lg:hidden"
+          >
+            <div className="flex items-center gap-1 max-[360px]:gap-0.5">
+              {mobileDockItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    aria-label={item.label}
+                    className={({ isActive }) =>
+                      cn(
+                        'relative inline-flex items-center justify-center gap-2 max-[360px]:gap-1.5 rounded-full touch-manipulation transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/35 dark:focus-visible:ring-white/40',
+                        item.isCenter ? 'h-[50px] max-[360px]:h-11' : 'h-11 max-[360px]:h-10',
+                        isActive
+                          ? cn(
+                              'text-white dark:text-[#0D0D0F]',
+                              item.isCenter ? 'px-4 max-[360px]:px-3' : 'px-3.5 max-[360px]:px-2.5',
+                            )
+                          : item.isCenter
+                            ? 'w-[50px] max-[360px]:w-11 bg-white/90 text-zinc-900 ring-1 ring-black/[0.08] shadow-sm hover:bg-white dark:bg-zinc-800/90 dark:text-zinc-100 dark:ring-white/10 dark:hover:bg-zinc-700'
+                            : 'w-11 max-[360px]:w-10 text-zinc-600 hover:bg-black/[0.05] hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white',
+                      )
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        {isActive && (
+                          <motion.span
+                            layoutId="admin-dock-pill"
+                            transition={pillTransition}
+                            className="absolute inset-0 rounded-full bg-[#0D0D0F] shadow-[0_4px_12px_rgba(13,13,15,0.22)] dark:bg-white dark:shadow-[0_4px_12px_rgba(0,0,0,0.4)]"
+                          />
+                        )}
+                        <span className="relative z-10 flex items-center justify-center">
+                          <Icon
+                            className={cn(
+                              'shrink-0',
+                              item.isCenter ? 'h-5 w-5' : 'h-[18px] w-[18px]',
+                              isActive && 'stroke-[2.25]',
+                            )}
+                            aria-hidden="true"
+                          />
+                          {!isActive && item.badge !== undefined && item.badge > 0 && (
+                            <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0D0D0F] px-1 text-[9px] font-bold text-white ring-2 ring-white dark:bg-white dark:text-[#0D0D0F] dark:ring-[#18181B] tabular-nums">
+                              {item.badge}
+                            </span>
+                          )}
+                        </span>
+                        {isActive && (
+                          <span className="relative z-10 whitespace-nowrap text-xs max-[360px]:text-[11px] font-semibold leading-none">
+                            {item.shortLabel}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          </nav>
+        </div>
+      </div>
+    </div>
+  );
+}
