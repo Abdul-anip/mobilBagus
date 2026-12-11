@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { router, usePage } from '@inertiajs/react';
+import { router, useForm as useInertiaForm, usePage } from '@inertiajs/react';
 import { useForm } from 'react-hook-form';
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   ImagePlus,
+  RotateCcw,
   Star,
   X,
 } from 'lucide-react';
@@ -14,6 +16,7 @@ import { toast } from 'sonner';
 import { canViewFinancialCosts, cn, formatRupiah } from '../../lib/format';
 import { compressImageToFile, MAX_VEHICLE_PHOTOS } from '../../lib/imageUpload';
 import type {
+  AdminSaleTransaction,
   AdminVehicle,
   BodyType,
   CreditInsuranceType,
@@ -956,6 +959,22 @@ export function VehicleFormModal({
   );
 }
 
+const LEASING_PARTNERS = [
+  'BCA Finance',
+  'Mandiri Tunas Finance',
+  'Adira Finance',
+  'BSI Oto',
+] as const;
+
+interface SaleFormPayload {
+  buyer_name: string;
+  buyer_phone: string;
+  deal_price: number;
+  payment_method: PaymentMethod;
+  leasing_partner: string;
+  buyer_quote: string;
+}
+
 export function VehicleSaleModal({
   vehicle,
   onClose,
@@ -969,47 +988,73 @@ export function VehicleSaleModal({
   const role = props.auth.user?.role ?? 'sales';
   const showFinancials = canViewFinancials ?? canViewFinancialCosts(role);
 
-  const [buyerName, setBuyerName] = useState('');
-  const [buyerPhone, setBuyerPhone] = useState('');
-  const [dealPrice, setDealPrice] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
-  const [leasingPartner, setLeasingPartner] = useState('BCA Finance');
-  const [buyerQuote, setBuyerQuote] = useState('');
+  const saleForm = useInertiaForm<SaleFormPayload>({
+    buyer_name: '',
+    buyer_phone: '',
+    deal_price: 0,
+    payment_method: 'Cash',
+    leasing_partner: 'BCA Finance',
+    buyer_quote: '',
+  });
 
   useEffect(() => {
     if (!vehicle) return;
-    setBuyerName('');
-    setBuyerPhone('');
-    setDealPrice(vehicle.priceCash);
-    setPaymentMethod('Cash');
-    setLeasingPartner('BCA Finance');
-    setBuyerQuote('');
-  }, [vehicle]);
+    saleForm.setData({
+      buyer_name: '',
+      buyer_phone: '',
+      deal_price: vehicle.priceCash,
+      payment_method: 'Cash',
+      leasing_partner: 'BCA Finance',
+      buyer_quote: '',
+    });
+    saleForm.clearErrors();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vehicle?.id]);
 
   const totalCost = vehicle
     ? (vehicle.purchaseCost ?? 0) + (vehicle.reconditioningCost ?? 0)
     : 0;
-  const previewMargin = vehicle ? dealPrice - totalCost : 0;
+  const dealPriceNum = Number(saleForm.data.deal_price) || 0;
+  const previewMargin = vehicle ? dealPriceNum - totalCost : 0;
 
   const handleConfirmSale = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vehicle) return;
-    if (!buyerName.trim()) {
-      toast.error('Nama pembeli wajib diisi.');
+    if (!vehicle || saleForm.processing) return;
+
+    if (saleForm.data.buyer_name.trim().length < 2) {
+      toast.error('Nama pembeli wajib diisi (minimal 2 karakter).');
       return;
     }
-    if (!Number.isFinite(dealPrice) || dealPrice <= 0) {
-      toast.error('Harga deal harus lebih dari Rp0.');
+    if (!Number.isFinite(dealPriceNum) || dealPriceNum < 1_000_000) {
+      toast.error('Harga deal final minimal Rp1.000.000.');
       return;
     }
-    toast.info('Endpoint closing transaksi SOLD akan diaktifkan pada Task 7.');
-    onClose();
+
+    saleForm.transform((data) => ({
+      buyer_name: data.buyer_name.trim(),
+      buyer_phone: data.buyer_phone.trim() || null,
+      deal_price: Math.round(Number(data.deal_price) || 0),
+      payment_method: data.payment_method,
+      leasing_partner: data.payment_method === 'Kredit' ? data.leasing_partner.trim() || null : null,
+      buyer_quote: data.buyer_quote.trim() || null,
+    }));
+
+    saleForm.post(`/admin/inventory/${vehicle.id}/sold`, {
+      preserveScroll: true,
+      onSuccess: () => onClose(),
+      onError: (errors) => {
+        const firstError = Object.values(errors)[0];
+        if (firstError) {
+          toast.error(firstError);
+        }
+      },
+    });
   };
 
   return (
     <Modal
       open={Boolean(vehicle)}
-      onClose={onClose}
+      onClose={() => !saleForm.processing && onClose()}
       title="Konfirmasi Penjualan Unit (SOLD)"
       subtitle={
         vehicle
@@ -1021,53 +1066,94 @@ export function VehicleSaleModal({
         <form onSubmit={handleConfirmSale} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">Nama Pembeli *</label>
+              <label htmlFor="sale-buyer-name" className="mb-1 block text-xs font-medium">
+                Nama Pembeli *
+              </label>
               <Input
+                id="sale-buyer-name"
                 required
-                value={buyerName}
-                onChange={(e) => setBuyerName(e.target.value)}
+                value={saleForm.data.buyer_name}
+                onChange={(e) => saleForm.setData('buyer_name', e.target.value)}
                 placeholder="cth. Bapak Zulfikar"
               />
+              {saleForm.errors.buyer_name && (
+                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                  {saleForm.errors.buyer_name}
+                </p>
+              )}
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">No. WhatsApp Pembeli</label>
+              <label htmlFor="sale-buyer-phone" className="mb-1 block text-xs font-medium">
+                No. WhatsApp Pembeli
+              </label>
               <Input
-                value={buyerPhone}
-                onChange={(e) => setBuyerPhone(e.target.value)}
+                id="sale-buyer-phone"
+                value={saleForm.data.buyer_phone}
+                onChange={(e) => saleForm.setData('buyer_phone', e.target.value)}
                 placeholder="0812xxxx"
               />
+              {saleForm.errors.buyer_phone && (
+                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                  {saleForm.errors.buyer_phone}
+                </p>
+              )}
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">Harga Deal Final (Rp) *</label>
+              <label htmlFor="sale-deal-price" className="mb-1 block text-xs font-medium">
+                Harga Deal Final (Rp) *
+              </label>
               <Input
+                id="sale-deal-price"
                 type="number"
+                inputMode="numeric"
+                min={1000000}
                 required
-                value={dealPrice}
-                onChange={(e) => setDealPrice(Number(e.target.value))}
+                value={saleForm.data.deal_price}
+                onChange={(e) => saleForm.setData('deal_price', Number(e.target.value))}
               />
+              {saleForm.errors.deal_price && (
+                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                  {saleForm.errors.deal_price}
+                </p>
+              )}
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Metode Pembayaran</label>
+              <label htmlFor="sale-payment-method" className="mb-1 block text-xs font-medium">
+                Metode Pembayaran
+              </label>
               <Select
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                id="sale-payment-method"
+                value={saleForm.data.payment_method}
+                onChange={(e) => saleForm.setData('payment_method', e.target.value as PaymentMethod)}
               >
                 <option value="Cash">Cash</option>
                 <option value="Kredit">Kredit Leasing</option>
                 <option value="Tukar Tambah">Tukar Tambah</option>
               </Select>
+              {saleForm.errors.payment_method && (
+                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                  {saleForm.errors.payment_method}
+                </p>
+              )}
             </div>
           </div>
-          {paymentMethod === 'Kredit' && (
+          {saleForm.data.payment_method === 'Kredit' && (
             <div>
-              <label className="mb-1 block text-xs font-medium">Partner Leasing</label>
-              <Select value={leasingPartner} onChange={(e) => setLeasingPartner(e.target.value)}>
-                <option value="BCA Finance">BCA Finance</option>
-                <option value="Mandiri Tunas Finance">Mandiri Tunas Finance</option>
-                <option value="Adira Finance">Adira Finance</option>
-                <option value="BSI Oto">BSI Oto</option>
+              <label htmlFor="sale-leasing" className="mb-1 block text-xs font-medium">
+                Partner Leasing
+              </label>
+              <Select
+                id="sale-leasing"
+                value={saleForm.data.leasing_partner}
+                onChange={(e) => saleForm.setData('leasing_partner', e.target.value)}
+              >
+                {LEASING_PARTNERS.map((partner) => (
+                  <option key={partner} value={partner}>
+                    {partner}
+                  </option>
+                ))}
               </Select>
             </div>
           )}
@@ -1075,8 +1161,8 @@ export function VehicleSaleModal({
             <div
               className={`rounded-xl border p-3 text-xs ${
                 previewMargin >= 0
-                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                  : 'border-red-200 bg-red-50/70 text-red-900'
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200'
+                  : 'border-red-200 bg-red-50/70 text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200'
               }`}
             >
               <div className="flex justify-between font-semibold">
@@ -1091,19 +1177,376 @@ export function VehicleSaleModal({
             </div>
           )}
           <div>
-            <label className="mb-1 block text-xs font-medium">Kutipan Testimoni (Untuk Galeri Sold)</label>
+            <label htmlFor="sale-buyer-quote" className="mb-1 block text-xs font-medium">
+              Kutipan Testimoni (Untuk Galeri Sold)
+            </label>
             <Textarea
+              id="sale-buyer-quote"
               rows={2}
-              value={buyerQuote}
-              onChange={(e) => setBuyerQuote(e.target.value)}
+              value={saleForm.data.buyer_quote}
+              onChange={(e) => saleForm.setData('buyer_quote', e.target.value)}
               placeholder="cth. Unit bersih sesuai deskripsi, proses cepat di Jl. Belanti Raya!"
             />
           </div>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose}>
+            <Button variant="outline" onClick={onClose} disabled={saleForm.processing}>
               Batal
             </Button>
-            <Button type="submit">Konfirmasi Terjual (SOLD)</Button>
+            <Button type="submit" disabled={saleForm.processing}>
+              {saleForm.processing ? 'Memproses…' : 'Konfirmasi Terjual (SOLD)'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+export function TransactionEditModal({
+  transaction,
+  onClose,
+  canViewFinancials,
+}: {
+  transaction: AdminSaleTransaction | null;
+  onClose: () => void;
+  canViewFinancials?: boolean;
+}) {
+  const { props } = usePage<InertiaSharedProps>();
+  const role = props.auth.user?.role ?? 'sales';
+  const showFinancials = canViewFinancials ?? canViewFinancialCosts(role);
+
+  const editForm = useInertiaForm<SaleFormPayload>({
+    buyer_name: '',
+    buyer_phone: '',
+    deal_price: 0,
+    payment_method: 'Cash',
+    leasing_partner: 'BCA Finance',
+    buyer_quote: '',
+  });
+
+  useEffect(() => {
+    if (!transaction) return;
+    editForm.setData({
+      buyer_name: transaction.buyerName,
+      buyer_phone: transaction.buyerPhone ?? '',
+      deal_price: transaction.dealPrice,
+      payment_method: transaction.paymentMethod,
+      leasing_partner: transaction.leasingPartner ?? 'BCA Finance',
+      buyer_quote: transaction.buyerQuote ?? '',
+    });
+    editForm.clearErrors();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transaction?.id]);
+
+  const hasCostSnapshot =
+    showFinancials &&
+    transaction !== null &&
+    transaction.purchaseCost !== null &&
+    transaction.reconditioningCost !== null;
+  const totalCost = hasCostSnapshot
+    ? (transaction.purchaseCost ?? 0) + (transaction.reconditioningCost ?? 0)
+    : 0;
+  const dealPriceNum = Number(editForm.data.deal_price) || 0;
+  const previewMargin = dealPriceNum - totalCost;
+
+  const leasingOptions: string[] = [...LEASING_PARTNERS];
+  if (
+    editForm.data.leasing_partner &&
+    !leasingOptions.includes(editForm.data.leasing_partner)
+  ) {
+    leasingOptions.unshift(editForm.data.leasing_partner);
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transaction || editForm.processing) return;
+
+    if (editForm.data.buyer_name.trim().length < 2) {
+      toast.error('Nama pembeli wajib diisi (minimal 2 karakter).');
+      return;
+    }
+    if (!Number.isFinite(dealPriceNum) || dealPriceNum < 1_000_000) {
+      toast.error('Harga deal final minimal Rp1.000.000.');
+      return;
+    }
+
+    editForm.transform((data) => ({
+      buyer_name: data.buyer_name.trim(),
+      buyer_phone: data.buyer_phone.trim() || null,
+      deal_price: Math.round(Number(data.deal_price) || 0),
+      payment_method: data.payment_method,
+      leasing_partner: data.payment_method === 'Kredit' ? data.leasing_partner.trim() || null : null,
+      buyer_quote: data.buyer_quote.trim() || null,
+    }));
+
+    editForm.patch(`/admin/transactions/${transaction.id}`, {
+      preserveScroll: true,
+      onSuccess: () => onClose(),
+      onError: (errors) => {
+        const firstError = Object.values(errors)[0];
+        if (firstError) {
+          toast.error(firstError);
+        }
+      },
+    });
+  };
+
+  return (
+    <Modal
+      open={Boolean(transaction)}
+      onClose={() => !editForm.processing && onClose()}
+      title="Edit Transaksi Penjualan"
+      subtitle={transaction ? transaction.vehicleLabel : undefined}
+    >
+      {transaction && (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="tx-edit-buyer-name" className="mb-1 block text-xs font-medium">
+                Nama Pembeli *
+              </label>
+              <Input
+                id="tx-edit-buyer-name"
+                required
+                value={editForm.data.buyer_name}
+                onChange={(e) => editForm.setData('buyer_name', e.target.value)}
+              />
+              {editForm.errors.buyer_name && (
+                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                  {editForm.errors.buyer_name}
+                </p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="tx-edit-buyer-phone" className="mb-1 block text-xs font-medium">
+                No. WhatsApp Pembeli
+              </label>
+              <Input
+                id="tx-edit-buyer-phone"
+                value={editForm.data.buyer_phone}
+                onChange={(e) => editForm.setData('buyer_phone', e.target.value)}
+                placeholder="0812xxxx"
+              />
+              {editForm.errors.buyer_phone && (
+                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                  {editForm.errors.buyer_phone}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="tx-edit-deal-price" className="mb-1 block text-xs font-medium">
+                Harga Deal Final (Rp) *
+              </label>
+              <Input
+                id="tx-edit-deal-price"
+                type="number"
+                inputMode="numeric"
+                min={1000000}
+                required
+                value={editForm.data.deal_price}
+                onChange={(e) => editForm.setData('deal_price', Number(e.target.value))}
+              />
+              {editForm.errors.deal_price && (
+                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                  {editForm.errors.deal_price}
+                </p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="tx-edit-payment-method" className="mb-1 block text-xs font-medium">
+                Metode Pembayaran
+              </label>
+              <Select
+                id="tx-edit-payment-method"
+                value={editForm.data.payment_method}
+                onChange={(e) => editForm.setData('payment_method', e.target.value as PaymentMethod)}
+              >
+                <option value="Cash">Cash</option>
+                <option value="Kredit">Kredit Leasing</option>
+                <option value="Tukar Tambah">Tukar Tambah</option>
+              </Select>
+            </div>
+          </div>
+
+          {editForm.data.payment_method === 'Kredit' && (
+            <div>
+              <label htmlFor="tx-edit-leasing" className="mb-1 block text-xs font-medium">
+                Partner Leasing
+              </label>
+              <Select
+                id="tx-edit-leasing"
+                value={editForm.data.leasing_partner}
+                onChange={(e) => editForm.setData('leasing_partner', e.target.value)}
+              >
+                {leasingOptions.map((partner) => (
+                  <option key={partner} value={partner}>
+                    {partner}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+
+          {hasCostSnapshot && (
+            <div
+              className={`rounded-xl border p-3 text-xs ${
+                previewMargin >= 0
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200'
+                  : 'border-red-200 bg-red-50/70 text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200'
+              }`}
+            >
+              <div className="flex justify-between font-semibold">
+                <span>Net Margin Baru (Otomatis):</span>
+                <span className="tabular-nums">
+                  {previewMargin >= 0 ? '+' : ''}
+                  {formatRupiah(previewMargin)}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] opacity-80 tabular-nums">
+                Modal snapshot: HPP {formatRupiah(transaction.purchaseCost ?? 0)} + Salon{' '}
+                {formatRupiah(transaction.reconditioningCost ?? 0)}
+              </p>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="tx-edit-quote" className="mb-1 block text-xs font-medium">
+              Kutipan Testimoni Pembeli
+            </label>
+            <Textarea
+              id="tx-edit-quote"
+              rows={2}
+              value={editForm.data.buyer_quote}
+              onChange={(e) => editForm.setData('buyer_quote', e.target.value)}
+              placeholder="Kutipan testimoni pembeli untuk galeri unit terjual…"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={onClose} disabled={editForm.processing}>
+              Batal
+            </Button>
+            <Button type="submit" disabled={editForm.processing}>
+              {editForm.processing ? 'Menyimpan…' : 'Simpan Perubahan'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+export interface RevertSoldTarget {
+  vehicleId: string;
+  vehicleLabel: string;
+  buyerName?: string | null;
+  dealPrice?: number;
+}
+
+export function RevertSoldModal({
+  target,
+  onClose,
+}: {
+  target: RevertSoldTarget | null;
+  onClose: () => void;
+}) {
+  const revertForm = useInertiaForm({
+    void_reason: '',
+  });
+
+  useEffect(() => {
+    if (!target) return;
+    revertForm.setData('void_reason', '');
+    revertForm.clearErrors();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target?.vehicleId]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!target || revertForm.processing) return;
+
+    if (revertForm.data.void_reason.trim().length < 3) {
+      toast.error('Alasan pembatalan wajib diisi minimal 3 karakter.');
+      return;
+    }
+
+    revertForm.transform((data) => ({
+      void_reason: data.void_reason.trim(),
+    }));
+
+    revertForm.post(`/admin/inventory/${target.vehicleId}/revert-sold`, {
+      preserveScroll: true,
+      onSuccess: () => onClose(),
+      onError: (errors) => {
+        const firstError = Object.values(errors)[0];
+        if (firstError) {
+          toast.error(firstError);
+        }
+      },
+    });
+  };
+
+  return (
+    <Modal
+      open={Boolean(target)}
+      onClose={() => !revertForm.processing && onClose()}
+      title="Batalkan Status SOLD?"
+      subtitle={target ? target.vehicleLabel : undefined}
+      maxWidth="max-w-md"
+    >
+      {target && (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <div className="space-y-1 leading-relaxed">
+              <p className="font-semibold">
+                Transaksi aktif akan ditandai VOID (riwayat audit tetap tersimpan) dan unit kembali berstatus READY dengan harga jual awal.
+              </p>
+              {target.buyerName && (
+                <p className="text-[11px] opacity-90 tabular-nums">
+                  Pembeli saat ini: {target.buyerName}
+                  {target.dealPrice ? ` · ${formatRupiah(target.dealPrice)}` : ''}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="revert-void-reason" className="mb-1 block text-xs font-medium">
+              Alasan Pembatalan SOLD (Wajib untuk Audit) *
+            </label>
+            <Textarea
+              id="revert-void-reason"
+              rows={3}
+              required
+              minLength={3}
+              maxLength={500}
+              value={revertForm.data.void_reason}
+              onChange={(e) => revertForm.setData('void_reason', e.target.value)}
+              placeholder="cth. Pembeli batal kredit / salah pilih unit saat input closing"
+            />
+            {revertForm.errors.void_reason && (
+              <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                {revertForm.errors.void_reason}
+              </p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={onClose} disabled={revertForm.processing}>
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              disabled={revertForm.processing || revertForm.data.void_reason.trim().length < 3}
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              {revertForm.processing ? 'Membatalkan…' : 'Ya, Batalkan SOLD'}
+            </Button>
           </div>
         </form>
       )}

@@ -131,14 +131,35 @@ export interface AdminSaleTransaction {
   buyerName: string;
   buyerPhone: string | null;
   dealPrice: number;
-  purchaseCost: number;
-  reconditioningCost: number;
-  netMargin: number;
+  purchaseCost: number | null;
+  reconditioningCost: number | null;
+  netMargin: number | null;
   paymentMethod: PaymentMethod;
   leasingPartner: string | null;
   soldAt: string;
   daysToSell: number;
   buyerQuote: string | null;
+}
+
+export interface AdminDashboardKpis {
+  readyVehiclesCount: number;
+  comingSoonVehiclesCount: number;
+  bookedVehiclesCount: number;
+  activeVehiclesCount: number;
+  totalStockValue: number;
+  activeLeadsCount: number;
+  newLeadsCount: number;
+  soldTransactionsCount: number;
+  totalRevenue: number;
+  totalPurchaseCost: number | null;
+  totalReconditioningCost: number | null;
+  totalNetMargin: number | null;
+}
+
+export interface PaymentBreakdownItem {
+  name: PaymentMethod;
+  value: number;
+  pct: number;
 }
 
 export interface AdminVehicle {

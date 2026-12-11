@@ -7,6 +7,7 @@ import {
   Lock,
   MousePointerClick,
   Pencil,
+  RotateCcw,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -23,7 +24,12 @@ import { Button, Card, Modal } from '../../components/ui/primitives';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { VehicleImage } from '../../components/shared/VehicleImage';
 import { InspectionScorecard } from '../../components/shared/InspectionScorecard';
-import { VehicleFormModal, VehicleSaleModal } from '../../components/admin/VehicleActionModals';
+import {
+  RevertSoldModal,
+  TransactionEditModal,
+  VehicleFormModal,
+  VehicleSaleModal,
+} from '../../components/admin/VehicleActionModals';
 
 export function AdminVehicleDetailPage({
   vehicle,
@@ -39,6 +45,8 @@ export function AdminVehicleDetailPage({
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [sellModalOpen, setSellModalOpen] = useState(false);
+  const [editTxModalOpen, setEditTxModalOpen] = useState(false);
+  const [revertSoldModalOpen, setRevertSoldModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -47,11 +55,10 @@ export function AdminVehicleDetailPage({
   }, [vehicle.id, vehicle.photos.length]);
 
   const soldTx = vehicle.status === 'SOLD' ? vehicle.activeTransaction : null;
-  const purchaseCost = soldTx ? soldTx.purchaseCost : (vehicle.purchaseCost ?? 0);
-  const reconditioningCost = soldTx ? soldTx.reconditioningCost : (vehicle.reconditioningCost ?? 0);
-  const marginAmount = soldTx
-    ? soldTx.netMargin
-    : vehicle.priceCash - purchaseCost - reconditioningCost;
+  const purchaseCost = soldTx?.purchaseCost ?? vehicle.purchaseCost ?? 0;
+  const reconditioningCost = soldTx?.reconditioningCost ?? vehicle.reconditioningCost ?? 0;
+  const marginAmount =
+    soldTx?.netMargin ?? vehicle.priceCash - purchaseCost - reconditioningCost;
   const currentPhoto = vehicle.photos[activePhotoIdx] ?? vehicle.photos[0];
 
   const handleConfirmDelete = () => {
@@ -176,7 +183,7 @@ export function AdminVehicleDetailPage({
             </div>
 
             {/* Primary Actions directly below Price */}
-            {vehicle.status !== 'SOLD' && (
+            {vehicle.status !== 'SOLD' ? (
               <div className="grid grid-cols-2 gap-2.5">
                 <Button
                   variant="outline"
@@ -192,7 +199,24 @@ export function AdminVehicleDetailPage({
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Tandai SOLD
                 </Button>
               </div>
-            )}
+            ) : soldTx ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => setEditTxModalOpen(true)}
+                >
+                  <Pencil className="h-4 w-4" aria-hidden="true" /> Edit Transaksi
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full border-red-200 text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                  onClick={() => setRevertSoldModalOpen(true)}
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" /> Batalkan SOLD
+                </Button>
+              </div>
+            ) : null}
 
             {/* Simulasi Kredit Manual (jika terisi) */}
             {(vehicle.creditMinDp || vehicle.creditInstallment) && (
@@ -322,6 +346,24 @@ export function AdminVehicleDetailPage({
           vehicle={sellModalOpen ? vehicle : null}
           onClose={() => setSellModalOpen(false)}
           canViewFinancials={showFinancials}
+        />
+        <TransactionEditModal
+          transaction={editTxModalOpen ? soldTx : null}
+          onClose={() => setEditTxModalOpen(false)}
+          canViewFinancials={showFinancials}
+        />
+        <RevertSoldModal
+          target={
+            revertSoldModalOpen && soldTx
+              ? {
+                  vehicleId: vehicle.id,
+                  vehicleLabel: soldTx.vehicleLabel,
+                  buyerName: soldTx.buyerName,
+                  dealPrice: soldTx.dealPrice,
+                }
+              : null
+          }
+          onClose={() => setRevertSoldModalOpen(false)}
         />
 
         {/* Soft-Delete Confirmation Modal */}

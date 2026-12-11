@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Inventory\MarkVehicleSoldAction;
+use App\Actions\Inventory\RevertVehicleSoldAction;
 use App\Actions\Inventory\SyncVehiclePhotosAction;
 use App\Data\AdminVehicleData;
 use App\Enums\BodyType;
 use App\Enums\FuelType;
 use App\Enums\VehicleStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\MarkVehicleSoldRequest;
+use App\Http\Requests\RevertVehicleSoldRequest;
 use App\Http\Requests\StoreVehicleRequest;
 use App\Http\Requests\UpdateVehicleRequest;
 use App\Models\Lead;
@@ -316,6 +320,32 @@ class InventoryController extends Controller
         return back()->with(
             'success',
             "Status {$vehicle->model} diubah ke {$label} (sinkron ke Web Pelanggan).",
+        );
+    }
+
+    public function markSold(
+        MarkVehicleSoldRequest $request,
+        Vehicle $vehicle,
+        MarkVehicleSoldAction $markSold,
+    ): RedirectResponse {
+        $transaction = $markSold->execute($vehicle, $request->validated());
+
+        return back()->with(
+            'success',
+            "Unit {$transaction->vehicle_label} berhasil ditandai SOLD kepada {$transaction->buyer_name}.",
+        );
+    }
+
+    public function revertSold(
+        RevertVehicleSoldRequest $request,
+        Vehicle $vehicle,
+        RevertVehicleSoldAction $revertSold,
+    ): RedirectResponse {
+        $transaction = $revertSold->execute($vehicle, (string) $request->validated('void_reason'));
+
+        return back()->with(
+            'success',
+            "Status SOLD untuk {$transaction->vehicle_label} dibatalkan dan unit kembali READY.",
         );
     }
 
