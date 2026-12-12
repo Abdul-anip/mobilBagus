@@ -1,0 +1,798 @@
+import { useEffect, useState } from 'react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
+import {
+  ArrowRight,
+  Bell,
+  BellOff,
+  BellRing,
+  Download,
+  KeyRound,
+  LogOut,
+  Moon,
+  Phone,
+  Save,
+  Share2,
+  Smartphone,
+  Store,
+  Sun,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  getCurrentPushEndpoint,
+  getDeferredInstallPrompt,
+  getNotificationStatus,
+  isStandalonePwa,
+  subscribeAdminPush,
+  subscribeInstallPrompt,
+  triggerPwaInstall,
+  unsubscribeAdminPush,
+  type NotificationStatus,
+} from '../../lib/pwa';
+import { useAdminDarkMode } from '../../hooks/useAdminDarkMode';
+import type { InertiaSharedProps, ShowroomSettings } from '../../types/showroom';
+import { AdminLayout } from '../../layouts/AdminLayout';
+import { Button, Card, Input, Modal } from '../../components/ui/primitives';
+
+type ActiveSection = 'profile' | 'contact' | 'social' | 'notifications' | 'password' | null;
+
+function SettingsRow({
+  icon,
+  label,
+  subtitle,
+  value,
+  valueTone = 'muted',
+  danger = false,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  subtitle?: string;
+  value?: string;
+  valueTone?: 'muted' | 'positive' | 'warning';
+  danger?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[58px] w-full items-center justify-between gap-4 px-5 py-3.5 text-left touch-manipulation transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0D0D0F]/20 dark:hover:bg-zinc-800/60 dark:focus-visible:ring-white/20 cursor-pointer"
+    >
+      <span className="flex min-w-0 items-center gap-4">
+        <span
+          aria-hidden="true"
+          className={
+            danger
+              ? 'flex h-6 w-6 shrink-0 items-center justify-center text-red-600 dark:text-red-400'
+              : 'flex h-6 w-6 shrink-0 items-center justify-center text-zinc-700 dark:text-zinc-300'
+          }
+        >
+          {icon}
+        </span>
+        <span className="min-w-0">
+          <span
+            className={
+              danger
+                ? 'block text-sm font-semibold leading-snug text-red-600 dark:text-red-400'
+                : 'block text-sm font-semibold leading-snug text-zinc-900 dark:text-white'
+            }
+          >
+            {label}
+          </span>
+          {subtitle && (
+            <span className="mt-0.5 block break-words text-xs font-medium leading-snug text-zinc-500 dark:text-zinc-400">
+              {subtitle}
+            </span>
+          )}
+        </span>
+      </span>
+      <span className="flex shrink-0 items-center gap-2.5">
+        {value && (
+          <span
+            className={
+              valueTone === 'positive'
+                ? 'text-xs font-semibold text-emerald-700 dark:text-emerald-400'
+                : valueTone === 'warning'
+                  ? 'text-xs font-semibold text-amber-700 dark:text-amber-400'
+                  : 'text-xs font-medium text-zinc-400 dark:text-zinc-500'
+            }
+          >
+            {value}
+          </span>
+        )}
+        <ArrowRight
+          className={
+            danger
+              ? 'h-4 w-4 shrink-0 text-red-400'
+              : 'h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500'
+          }
+          aria-hidden="true"
+        />
+      </span>
+    </button>
+  );
+}
+
+interface AdminSettingsPageProps {
+  pushSubscriptionsCount: number;
+  vapidConfigured: boolean;
+}
+
+function toSettingsPayload(settings: ShowroomSettings) {
+  return {
+    brand_name: settings.brandName,
+    pic_name: settings.picName,
+    address: settings.address,
+    whatsapp_number: settings.whatsappNumber,
+    whatsapp_display: settings.whatsappDisplay,
+    operating_hours: settings.operatingHours,
+    instagram_handle: settings.instagramHandle,
+    tiktok_handle: settings.tiktokHandle,
+    maps_url: settings.mapsUrl,
+  };
+}
+
+export function AdminSettingsPage({
+  pushSubscriptionsCount,
+  vapidConfigured,
+}: AdminSettingsPageProps) {
+  const { auth, settings, vapidPublicKey } = usePage<InertiaSharedProps>().props;
+  const { adminDarkMode, toggleAdminDarkMode } = useAdminDarkMode();
+
+  const [activeSection, setActiveSection] = useState<ActiveSection>(null);
+  const [notifStatus, setNotifStatus] = useState<NotificationStatus>(() => getNotificationStatus());
+  const [deviceSubscribed, setDeviceSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [testPushBusy, setTestPushBusy] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [canInstall, setCanInstall] = useState(() => Boolean(getDeferredInstallPrompt()));
+  const [standalone, setStandalone] = useState(() => isStandalonePwa());
+
+  const settingsForm = useForm(toSettingsPayload(settings));
+  const passwordForm = useForm({
+    current_password: '',
+    password: '',
+    password_confirmation: '',
+  });
+
+  useEffect(() => {
+    settingsForm.setData(toSettingsPayload(settings));
+  }, [settings]);
+
+  useEffect(() => {
+    setStandalone(isStandalonePwa());
+    void getCurrentPushEndpoint().then((endpoint) => {
+      setDeviceSubscribed(Boolean(endpoint));
+    });
+    return subscribeInstallPrompt(() => {
+      setCanInstall(Boolean(getDeferredInstallPrompt()));
+      setStandalone(isStandalonePwa());
+    });
+  }, []);
+
+  const openSection = (section: Exclude<ActiveSection, null>) => {
+    if (section === 'profile' || section === 'contact' || section === 'social') {
+      settingsForm.clearErrors();
+      settingsForm.setData(toSettingsPayload(settings));
+    } else if (section === 'password') {
+      passwordForm.clearErrors();
+      passwordForm.reset();
+    } else if (section === 'notifications') {
+      setNotifStatus(getNotificationStatus());
+      void getCurrentPushEndpoint().then((endpoint) => {
+        setDeviceSubscribed(Boolean(endpoint));
+      });
+    }
+    setActiveSection(section);
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (settingsForm.processing) return;
+
+    settingsForm.transform((data) => ({
+      brand_name: data.brand_name.trim(),
+      pic_name: data.pic_name.trim(),
+      address: data.address.trim(),
+      whatsapp_number: data.whatsapp_number.replace(/\D/g, ''),
+      whatsapp_display: data.whatsapp_display.trim(),
+      operating_hours: data.operating_hours.trim(),
+      instagram_handle: data.instagram_handle.trim(),
+      tiktok_handle: data.tiktok_handle.trim(),
+      maps_url: data.maps_url.trim(),
+    }));
+
+    settingsForm.put('/admin/settings', {
+      preserveScroll: true,
+      onSuccess: () => {
+        setActiveSection(null);
+      },
+    });
+  };
+
+  const handleSavePassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passwordForm.processing) return;
+
+    passwordForm.put('/admin/password', {
+      preserveScroll: true,
+      onSuccess: () => {
+        passwordForm.reset();
+        setActiveSection(null);
+      },
+    });
+  };
+
+  const handleEnableNotifications = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    try {
+      const result = await subscribeAdminPush(vapidPublicKey);
+      setNotifStatus(getNotificationStatus());
+
+      if (result.ok) {
+        setDeviceSubscribed(true);
+        toast.success('Notifikasi Web Push aktif! Pesan pelanggan akan langsung muncul di perangkat ini.');
+        router.reload({ only: ['pushSubscriptionsCount'] });
+      } else if (result.reason === 'missing_vapid_key') {
+        toast.error('Kunci VAPID Web Push belum dikonfigurasi di server.');
+      } else if (result.reason === 'denied') {
+        toast.error('Izin notifikasi ditolak browser. Aktifkan lewat pengaturan situs di browser.');
+      } else if (result.reason === 'unsupported') {
+        toast.info('Browser ini belum mendukung Web Push Notification.');
+      } else {
+        toast.error('Gagal mendaftarkan notifikasi perangkat. Coba lagi.');
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisableNotifications = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    try {
+      const result = await unsubscribeAdminPush();
+      if (result.ok) {
+        setDeviceSubscribed(false);
+        toast.success('Notifikasi pada perangkat ini dinonaktifkan.');
+        router.reload({ only: ['pushSubscriptionsCount'] });
+      } else {
+        toast.error('Gagal menonaktifkan notifikasi perangkat.');
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSendTestPush = () => {
+    if (testPushBusy) return;
+    setTestPushBusy(true);
+    router.post(
+      '/admin/push-subscriptions/test',
+      {},
+      {
+        preserveScroll: true,
+        onFinish: () => setTestPushBusy(false),
+      },
+    );
+  };
+
+  const handleInstallPwa = async () => {
+    if (standalone) {
+      toast.info('MOBILBAGUS Admin sudah berjalan sebagai aplikasi PWA.');
+      return;
+    }
+    const outcome = await triggerPwaInstall();
+    if (outcome === 'accepted') {
+      toast.success('MOBILBAGUS Admin sedang dipasang sebagai aplikasi PWA.');
+    } else if (outcome === 'unavailable') {
+      toast.info('Gunakan menu browser (Install App / Add to Home Screen) untuk memasang PWA.');
+    }
+  };
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      const endpoint = await getCurrentPushEndpoint();
+      if (endpoint) {
+        await unsubscribeAdminPush();
+      }
+      router.post(
+        '/admin/logout',
+        { push_endpoint: endpoint },
+        {
+          onFinish: () => setLoggingOut(false),
+        },
+      );
+    } catch {
+      router.post(
+        '/admin/logout',
+        {},
+        {
+          onFinish: () => setLoggingOut(false),
+        },
+      );
+    }
+  };
+
+  const notifActive = notifStatus === 'granted' && (deviceSubscribed || pushSubscriptionsCount > 0);
+  const notifLabel =
+    notifActive
+      ? `Aktif (${pushSubscriptionsCount})`
+      : notifStatus === 'denied'
+        ? 'Diblokir'
+        : notifStatus === 'unsupported'
+          ? 'Tidak Didukung'
+          : 'Belum Aktif';
+
+  return (
+    <AdminLayout>
+      <Head title="Pengaturan — MOBILBAGUS Admin" />
+      <div className="mx-auto max-w-2xl space-y-6 pb-8">
+        {/* Profile Header Card */}
+        <Card className="flex items-center gap-4 px-5 py-4 sm:py-5">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0D0D0F] p-2.5 ring-1 ring-zinc-200 dark:ring-zinc-700">
+            <img
+              src="/mobilbagus-logo.png"
+              alt={settings.brandName}
+              width={40}
+              height={40}
+              className="h-full w-full object-contain"
+            />
+          </div>
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-lg font-extrabold leading-snug text-zinc-900 dark:text-white">
+              {settings.brandName}
+            </h1>
+            <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">
+              PIC: {settings.picName} · {settings.whatsappDisplay}
+            </p>
+          </div>
+        </Card>
+
+        {/* Group 1: Showroom */}
+        <section className="space-y-2">
+          <h2 className="px-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">Showroom</h2>
+          <Card className="divide-y divide-zinc-100 overflow-hidden dark:divide-zinc-800">
+            <SettingsRow
+              icon={<Store className="h-5 w-5" />}
+              label="Profil & Identitas"
+              subtitle={`PIC: ${settings.picName}`}
+              onClick={() => openSection('profile')}
+            />
+            <SettingsRow
+              icon={<Phone className="h-5 w-5" />}
+              label="Kontak WA & Lokasi Maps"
+              subtitle={settings.whatsappDisplay}
+              onClick={() => openSection('contact')}
+            />
+            <SettingsRow
+              icon={<Share2 className="h-5 w-5" />}
+              label="Sosial Media"
+              subtitle={settings.instagramHandle}
+              onClick={() => openSection('social')}
+            />
+          </Card>
+        </section>
+
+        {/* Group 2: Aplikasi & Perangkat */}
+        <section className="space-y-2">
+          <h2 className="px-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+            Aplikasi & Perangkat
+          </h2>
+          <Card className="divide-y divide-zinc-100 overflow-hidden dark:divide-zinc-800">
+            <SettingsRow
+              icon={<Bell className="h-5 w-5" />}
+              label="Notifikasi Perangkat"
+              value={notifLabel}
+              valueTone={notifActive ? 'positive' : 'warning'}
+              onClick={() => openSection('notifications')}
+            />
+            <SettingsRow
+              icon={<Smartphone className="h-5 w-5" />}
+              label="Aplikasi PWA Admin"
+              value={standalone ? 'Terpasang' : canInstall ? 'Install' : 'Panduan'}
+              valueTone={standalone ? 'positive' : 'muted'}
+              onClick={() => void handleInstallPwa()}
+            />
+            <SettingsRow
+              icon={adminDarkMode ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+              label="Mode Tampilan"
+              value={adminDarkMode ? 'Dark' : 'Light'}
+              onClick={toggleAdminDarkMode}
+            />
+          </Card>
+        </section>
+
+        {/* Group 3: Akun & Keamanan */}
+        <section className="space-y-2">
+          <h2 className="px-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+            Akun & Keamanan
+          </h2>
+          <Card className="divide-y divide-zinc-100 overflow-hidden dark:divide-zinc-800">
+            <SettingsRow
+              icon={<KeyRound className="h-5 w-5" />}
+              label="Ganti Password"
+              subtitle={auth.user?.email ?? 'Perbarui kata sandi akun admin'}
+              onClick={() => openSection('password')}
+            />
+            <SettingsRow
+              icon={<LogOut className="h-5 w-5" />}
+              label={loggingOut ? 'Sedang Keluar…' : 'Keluar / Logout'}
+              subtitle="Akhiri sesi admin dan putuskan notifikasi di perangkat ini"
+              danger
+              onClick={() => void handleLogout()}
+            />
+          </Card>
+        </section>
+
+        {/* Modal: Profil & Identitas */}
+        <Modal
+          open={activeSection === 'profile'}
+          onClose={() => setActiveSection(null)}
+          title="Profil & Identitas Showroom"
+          subtitle="Tampil di header, detail unit, dan footer Web Pelanggan"
+        >
+          <form onSubmit={handleSaveSettings} className="space-y-4">
+            <div>
+              <label htmlFor="settings-brand" className="mb-1 block text-xs font-medium">
+                Nama Brand
+              </label>
+              <Input
+                id="settings-brand"
+                name="brand_name"
+                autoComplete="off"
+                required
+                value={settingsForm.data.brand_name}
+                onChange={(e) => settingsForm.setData('brand_name', e.target.value)}
+              />
+              {settingsForm.errors.brand_name && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.brand_name}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-pic" className="mb-1 block text-xs font-medium">
+                Nama PIC Utama
+              </label>
+              <Input
+                id="settings-pic"
+                name="pic_name"
+                autoComplete="off"
+                required
+                value={settingsForm.data.pic_name}
+                onChange={(e) => settingsForm.setData('pic_name', e.target.value)}
+              />
+              {settingsForm.errors.pic_name && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.pic_name}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-address" className="mb-1 block text-xs font-medium">
+                Alamat Showroom
+              </label>
+              <Input
+                id="settings-address"
+                name="address"
+                autoComplete="off"
+                required
+                value={settingsForm.data.address}
+                onChange={(e) => settingsForm.setData('address', e.target.value)}
+              />
+              {settingsForm.errors.address && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.address}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-hours" className="mb-1 block text-xs font-medium">
+                Jam Operasional
+              </label>
+              <Input
+                id="settings-hours"
+                name="operating_hours"
+                autoComplete="off"
+                required
+                value={settingsForm.data.operating_hours}
+                onChange={(e) => settingsForm.setData('operating_hours', e.target.value)}
+              />
+              {settingsForm.errors.operating_hours && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.operating_hours}</p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-3">
+              <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={settingsForm.processing}>
+                <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Modal: Kontak WA & Lokasi Maps */}
+        <Modal
+          open={activeSection === 'contact'}
+          onClose={() => setActiveSection(null)}
+          title="Kontak WA & Lokasi Maps"
+          subtitle="Nomor tindak lanjut admin & informasi kontak di footer"
+        >
+          <form onSubmit={handleSaveSettings} className="space-y-4">
+            <div>
+              <label htmlFor="settings-wa-number" className="mb-1 block text-xs font-medium">
+                Nomor WA Sistem (Format 62…)
+              </label>
+              <Input
+                id="settings-wa-number"
+                name="whatsapp_number"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                value={settingsForm.data.whatsapp_number}
+                onChange={(e) => settingsForm.setData('whatsapp_number', e.target.value)}
+                placeholder="628126718086…"
+              />
+              <p className="mt-1 text-[11px] text-zinc-400">
+                Format angka 62 tanpa spasi untuk link tindak lanjut WA.
+              </p>
+              {settingsForm.errors.whatsapp_number && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.whatsapp_number}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-wa-display" className="mb-1 block text-xs font-medium">
+                Tampilan Nomor WA (Footer)
+              </label>
+              <Input
+                id="settings-wa-display"
+                name="whatsapp_display"
+                type="tel"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                value={settingsForm.data.whatsapp_display}
+                onChange={(e) => settingsForm.setData('whatsapp_display', e.target.value)}
+                placeholder="0812-6718-086…"
+              />
+              <p className="mt-1 text-[11px] text-zinc-400">
+                Format rapi yang ditampilkan kepada pengunjung di footer web.
+              </p>
+              {settingsForm.errors.whatsapp_display && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.whatsapp_display}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-maps" className="mb-1 block text-xs font-medium">
+                Link Google Maps
+              </label>
+              <Input
+                id="settings-maps"
+                name="maps_url"
+                type="url"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                value={settingsForm.data.maps_url}
+                onChange={(e) => settingsForm.setData('maps_url', e.target.value)}
+                placeholder="https://maps.google.com/…"
+              />
+              {settingsForm.errors.maps_url && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.maps_url}</p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-3">
+              <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={settingsForm.processing}>
+                <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Modal: Sosial Media */}
+        <Modal
+          open={activeSection === 'social'}
+          onClose={() => setActiveSection(null)}
+          title="Kanal Sosial Media"
+          subtitle="Ditampilkan pada kolom Kanal Resmi di footer pelanggan"
+        >
+          <form onSubmit={handleSaveSettings} className="space-y-4">
+            <div>
+              <label htmlFor="settings-ig" className="mb-1 block text-xs font-medium">
+                Instagram Handle
+              </label>
+              <Input
+                id="settings-ig"
+                name="instagram_handle"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                value={settingsForm.data.instagram_handle}
+                onChange={(e) => settingsForm.setData('instagram_handle', e.target.value)}
+                placeholder="@mobilbaguspadang…"
+              />
+              {settingsForm.errors.instagram_handle && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.instagram_handle}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-tiktok" className="mb-1 block text-xs font-medium">
+                TikTok Handle
+              </label>
+              <Input
+                id="settings-tiktok"
+                name="tiktok_handle"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                value={settingsForm.data.tiktok_handle}
+                onChange={(e) => settingsForm.setData('tiktok_handle', e.target.value)}
+                placeholder="@mobilbagus01…"
+              />
+              {settingsForm.errors.tiktok_handle && (
+                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.tiktok_handle}</p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-3">
+              <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={settingsForm.processing}>
+                <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Modal: Notifikasi Perangkat & VAPID Web Push */}
+        <Modal
+          open={activeSection === 'notifications'}
+          onClose={() => setActiveSection(null)}
+          title="Notifikasi Perangkat (PWA)"
+          subtitle="Alert pesan pelanggan real-time via VAPID Web Push"
+        >
+          <div className="space-y-4">
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">Status Web Push</span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    notifActive
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                  }`}
+                >
+                  {notifLabel}
+                </span>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                {vapidConfigured && vapidPublicKey
+                  ? `Tersambung ke ${pushSubscriptionsCount} perangkat terdaftar. Setiap pesan pelanggan baru akan langsung mengirim notifikasi Web Push.`
+                  : 'Kunci VAPID Web Push belum diatur di konfigurasi server (.env). Hubungi administrator untuk mengaktifkan push lintas perangkat.'}
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              {!deviceSubscribed && (
+                <Button
+                  className="w-full"
+                  disabled={pushBusy || !vapidPublicKey}
+                  onClick={() => void handleEnableNotifications()}
+                >
+                  <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {pushBusy ? 'Mengaktifkan…' : 'Aktifkan Notifikasi Perangkat'}
+                </Button>
+              )}
+              {deviceSubscribed && (
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  disabled={pushBusy}
+                  onClick={() => void handleDisableNotifications()}
+                >
+                  <BellOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {pushBusy ? 'Memproses…' : 'Nonaktifkan di Perangkat Ini'}
+                </Button>
+              )}
+              <Button
+                variant="whatsapp"
+                className="w-full"
+                disabled={testPushBusy}
+                onClick={handleSendTestPush}
+              >
+                <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {testPushBusy ? 'Mengirim…' : 'Kirim Uji Notifikasi'}
+              </Button>
+              {!standalone && (
+                <Button variant="outline" className="w-full" onClick={() => void handleInstallPwa()}>
+                  <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {canInstall ? 'Install PWA Admin' : 'Cara Install PWA'}
+                </Button>
+              )}
+            </div>
+          </div>
+        </Modal>
+
+        {/* Modal: Ganti Password */}
+        <Modal
+          open={activeSection === 'password'}
+          onClose={() => setActiveSection(null)}
+          title="Ganti Password Admin"
+          subtitle="Minimal 8 karakter untuk menjaga keamanan panel pemilik"
+        >
+          <form onSubmit={handleSavePassword} className="space-y-4">
+            <div>
+              <label htmlFor="settings-current-password" className="mb-1 block text-xs font-medium">
+                Password Saat Ini
+              </label>
+              <Input
+                id="settings-current-password"
+                name="current_password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={passwordForm.data.current_password}
+                onChange={(e) => passwordForm.setData('current_password', e.target.value)}
+              />
+              {passwordForm.errors.current_password && (
+                <p className="mt-1 text-[11px] text-red-600">{passwordForm.errors.current_password}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-new-password" className="mb-1 block text-xs font-medium">
+                Password Baru
+              </label>
+              <Input
+                id="settings-new-password"
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                required
+                value={passwordForm.data.password}
+                onChange={(e) => passwordForm.setData('password', e.target.value)}
+              />
+              {passwordForm.errors.password && (
+                <p className="mt-1 text-[11px] text-red-600">{passwordForm.errors.password}</p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="settings-confirm-password" className="mb-1 block text-xs font-medium">
+                Konfirmasi Password Baru
+              </label>
+              <Input
+                id="settings-confirm-password"
+                name="password_confirmation"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                required
+                value={passwordForm.data.password_confirmation}
+                onChange={(e) => passwordForm.setData('password_confirmation', e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-3">
+              <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={passwordForm.processing}>
+                <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {passwordForm.processing ? 'Menyimpan…' : 'Simpan Password'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      </div>
+    </AdminLayout>
+  );
+}
+
+export default AdminSettingsPage;

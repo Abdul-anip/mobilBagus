@@ -1,0 +1,475 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\LeadStage;
+use App\Enums\PaymentMethod;
+use App\Enums\UserRole;
+use App\Enums\VehicleStatus;
+use App\Models\Lead;
+use App\Models\SaleTransaction;
+use App\Models\ShowroomSetting;
+use App\Models\User;
+use App\Models\Vehicle;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class SaleLifecycleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $owner;
+
+    private User $salesUser;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        ShowroomSetting::create(ShowroomSetting::defaults());
+
+        $this->owner = User::factory()->create([
+            'name' => 'Bang Putra',
+            'email' => 'owner@mobilbaguspadang.com',
+            'role' => UserRole::Owner,
+            'is_active' => true,
+        ]);
+
+        $this->salesUser = User::factory()->create([
+            'name' => 'Sales Padang',
+            'email' => 'sales@mobilbaguspadang.com',
+            'role' => UserRole::Sales,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_mark_sold_creates_active_transaction_calculates_margin_and_preserves_original_price_cash(): void
+    {
+        $vehicle = Vehicle::factory()->create([
+            'brand' => 'Toyota',
+            'model' => 'Innova Reborn',
+            'variant' => '2.4 G Diesel AT',
+            'year' => 2021,
+            'price_cash' => 365_000_000,
+            'purchase_cost' => 328_000_000,
+            'reconditioning_cost' => 4_500_000,
+            'status' => VehicleStatus::Ready,
+            'acquired_at' => now()->subDays(12)->toDateString(),
+            'sold_at' => null,
+        ]);
+
+        $response = $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Bapak Zulfikar',
+                'buyer_phone' => '081277001122',
+                'deal_price' => 358_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+                // Submitted leasing partner must be cleared to null for Cash payment.
+                'leasing_partner' => 'BCA Finance',
+                'buyer_quote' => '',
+            ]);
+
+        $response->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHas('success');
+
+        $vehicle->refresh();
+
+        // Original asking price_cash MUST NEVER be overwritten by deal_price.
+        $this->assertSame(365_000_000, $vehicle->price_cash);
+        $this->assertSame(VehicleStatus::Sold, $vehicle->status);
+        $this->assertNotNull($vehicle->sold_at);
+
+        $transaction = SaleTransaction::where('vehicle_id', $vehicle->id)->firstOrFail();
+
+        $this->assertSame('Toyota Innova Reborn 2.4 G Diesel AT (2021)', $transaction->vehicle_label);
+        $this->assertSame('Toyota', $transaction->brand);
+        $this->assertSame('Bapak Zulfikar', $transaction->buyer_name);
+        $this->assertSame('081277001122', $transaction->buyer_phone);
+        $this->assertSame(358_000_000, $transaction->deal_price);
+        $this->assertSame(328_000_000, $transaction->purchase_cost);
+        $this->assertSame(4_500_000, $transaction->reconditioning_cost);
+        // 358_000_000 - 328_000_000 - 4_500_000 = 25_500_000
+        $this->assertSame(25_500_000, $transaction->net_margin);
+        $this->assertSame(PaymentMethod::Cash, $transaction->payment_method);
+        $this->assertNull($transaction->leasing_partner);
+        $this->assertGreaterThanOrEqual(1, $transaction->days_to_sell);
+        $this->assertStringContainsString('Bapak Zulfikar', (string) $transaction->buyer_quote);
+        $this->assertStringContainsString('MOBILBAGUS', (string) $transaction->buyer_quote);
+        $this->assertNull($transaction->voided_at);
+        $this->assertNull($transaction->void_reason);
+    }
+
+    public function test_duplicate_mark_sold_on_already_sold_vehicle_returns_clean_error_without_500(): void
+    {
+        $vehicle = Vehicle::factory()->create([
+            'price_cash' => 235_000_000,
+            'purchase_cost' => 205_000_000,
+            'reconditioning_cost' => 3_000_000,
+            'status' => VehicleStatus::Ready,
+        ]);
+
+        // First mark sold succeeds.
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Ibu Rahma',
+                'deal_price' => 230_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHas('success');
+
+        // Second mark sold on the already-SOLD unit returns 302 with validation error on 'vehicle', not 500.
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Pembeli Ganda',
+                'deal_price' => 232_000_000,
+                'payment_method' => PaymentMethod::Kredit->value,
+                'leasing_partner' => 'BCA Finance',
+            ])
+            ->assertStatus(302)
+            ->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHasErrors('vehicle');
+
+        $this->assertDatabaseCount('sale_transactions', 1);
+        $this->assertDatabaseHas('sale_transactions', [
+            'vehicle_id' => $vehicle->id,
+            'buyer_name' => 'Ibu Rahma',
+        ]);
+    }
+
+    public function test_update_transaction_recalculates_net_margin_and_rejects_voided_transaction(): void
+    {
+        $vehicle = Vehicle::factory()->sold()->create([
+            'price_cash' => 260_000_000,
+            'purchase_cost' => 225_000_000,
+            'reconditioning_cost' => 5_000_000,
+        ]);
+
+        $transaction = SaleTransaction::factory()->create([
+            'vehicle_id' => $vehicle->id,
+            'buyer_name' => 'Pembeli Awal',
+            'buyer_phone' => '081200001111',
+            'deal_price' => 255_000_000,
+            'purchase_cost' => 225_000_000,
+            'reconditioning_cost' => 5_000_000,
+            'net_margin' => 25_000_000,
+            'payment_method' => PaymentMethod::Kredit,
+            'leasing_partner' => 'BCA Finance',
+        ]);
+
+        // Edit active transaction: change deal_price, buyer_name, and switch to Cash (clears leasing_partner).
+        $this->actingAs($this->owner)
+            ->from('/admin')
+            ->patch("/admin/transactions/{$transaction->id}", [
+                'buyer_name' => 'Bapak Hendri Koreksi',
+                'buyer_phone' => '081399887766',
+                'deal_price' => 250_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+                'leasing_partner' => 'BCA Finance',
+                'buyer_quote' => 'Proses sangat cepat dan transparan.',
+            ])
+            ->assertRedirect('/admin')
+            ->assertSessionHas('success');
+
+        $transaction->refresh();
+
+        $this->assertSame('Bapak Hendri Koreksi', $transaction->buyer_name);
+        $this->assertSame('081399887766', $transaction->buyer_phone);
+        $this->assertSame(250_000_000, $transaction->deal_price);
+        // 250_000_000 - 225_000_000 - 5_000_000 = 20_000_000
+        $this->assertSame(20_000_000, $transaction->net_margin);
+        $this->assertSame(PaymentMethod::Cash, $transaction->payment_method);
+        $this->assertNull($transaction->leasing_partner);
+        $this->assertSame('Proses sangat cepat dan transparan.', $transaction->buyer_quote);
+
+        // Void the transaction and confirm PATCH is rejected with validation error.
+        $transaction->update([
+            'voided_at' => now(),
+            'void_reason' => 'Pembeli batal kredit',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->from('/admin')
+            ->patch("/admin/transactions/{$transaction->id}", [
+                'buyer_name' => 'Tidak Boleh Berubah',
+                'deal_price' => 245_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+            ->assertStatus(302)
+            ->assertSessionHasErrors('transaction');
+
+        $this->assertSame('Bapak Hendri Koreksi', $transaction->fresh()->buyer_name);
+        $this->assertSame(250_000_000, $transaction->fresh()->deal_price);
+    }
+
+    public function test_revert_sold_voids_transaction_with_reason_restores_ready_and_allows_reselling_same_vehicle(): void
+    {
+        $vehicle = Vehicle::factory()->create([
+            'brand' => 'Honda',
+            'model' => 'CR-V',
+            'variant' => '1.5 Turbo Prestige',
+            'year' => 2020,
+            'price_cash' => 385_000_000,
+            'purchase_cost' => 345_000_000,
+            'reconditioning_cost' => 5_000_000,
+            'status' => VehicleStatus::Ready,
+            'sold_at' => null,
+        ]);
+
+        // 1. Mark vehicle SOLD to Buyer #1.
+        $this->actingAs($this->owner)
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Pembeli Pertama',
+                'deal_price' => 378_000_000,
+                'payment_method' => PaymentMethod::Kredit->value,
+                'leasing_partner' => 'Mandiri Tunas Finance',
+            ])
+            ->assertSessionHas('success');
+
+        $firstTx = SaleTransaction::where('vehicle_id', $vehicle->id)->active()->firstOrFail();
+
+        // 2a. Revert SOLD without valid void_reason must fail validation.
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}/revert-sold", [
+                'void_reason' => 'no',
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHasErrors('void_reason');
+
+        // 2b. Revert SOLD with audit void_reason.
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}/revert-sold", [
+                'void_reason' => 'Aplikasi leasing pembeli ditolak bank.',
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHas('success');
+
+        $firstTx->refresh();
+        $vehicle->refresh();
+
+        $this->assertNotNull($firstTx->voided_at);
+        $this->assertSame('Aplikasi leasing pembeli ditolak bank.', $firstTx->void_reason);
+        $this->assertSame(VehicleStatus::Ready, $vehicle->status);
+        $this->assertNull($vehicle->sold_at);
+        $this->assertSame(385_000_000, $vehicle->price_cash);
+
+        // 2c. Reverting a vehicle that is already READY must fail cleanly with error on 'vehicle'.
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}/revert-sold", [
+                'void_reason' => 'Coba revert ulang',
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHasErrors('vehicle');
+
+        // 3. Resell the SAME vehicle to Buyer #2 (allowed by PostgreSQL partial unique index WHERE voided_at IS NULL).
+        $this->actingAs($this->owner)
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Pembeli Kedua',
+                'deal_price' => 382_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+            ->assertSessionHas('success');
+
+        $allTransactions = SaleTransaction::where('vehicle_id', $vehicle->id)->orderBy('id')->get();
+        $this->assertCount(2, $allTransactions);
+        $this->assertNotNull($allTransactions[0]->voided_at);
+        $this->assertNull($allTransactions[1]->voided_at);
+        $this->assertSame('Pembeli Kedua', $allTransactions[1]->buyer_name);
+        $this->assertSame(32_000_000, $allTransactions[1]->net_margin);
+        $this->assertSame(385_000_000, $vehicle->fresh()->price_cash);
+        $this->assertSame(VehicleStatus::Sold, $vehicle->fresh()->status);
+    }
+
+    public function test_dashboard_kpis_and_csv_export_exclude_voided_transactions(): void
+    {
+        // Active stock vehicles: 1 READY, 1 COMING_SOON, 1 BOOKED
+        Vehicle::factory()->create([
+            'status' => VehicleStatus::Ready,
+            'price_cash' => 200_000_000,
+        ]);
+        Vehicle::factory()->create([
+            'status' => VehicleStatus::ComingSoon,
+            'price_cash' => 150_000_000,
+        ]);
+        Vehicle::factory()->create([
+            'status' => VehicleStatus::Booked,
+            'price_cash' => 250_000_000,
+        ]);
+
+        // Leads: 1 new, 1 contacted, 1 deal (inactive), 1 cancelled (inactive)
+        Lead::factory()->create(['stage' => LeadStage::New]);
+        Lead::factory()->create(['stage' => LeadStage::Contacted]);
+        Lead::factory()->create(['stage' => LeadStage::Deal]);
+        Lead::factory()->create(['stage' => LeadStage::Cancelled]);
+
+        // 1 active sale (including formula-injection payload in buyer_name to test CSV neutralization)
+        $soldVehicle = Vehicle::factory()->sold()->create([
+            'price_cash' => 300_000_000,
+            'purchase_cost' => 260_000_000,
+            'reconditioning_cost' => 5_000_000,
+        ]);
+        $activeTx = SaleTransaction::factory()->create([
+            'vehicle_id' => $soldVehicle->id,
+            'vehicle_label' => 'Toyota Fortuner VRZ (2022)',
+            'brand' => 'Toyota',
+            'buyer_name' => '=SUM(A1:A2) Bapak Aktif',
+            'deal_price' => 295_000_000,
+            'purchase_cost' => 260_000_000,
+            'reconditioning_cost' => 5_000_000,
+            'net_margin' => 30_000_000,
+            'payment_method' => PaymentMethod::Kredit,
+            'leasing_partner' => 'BCA Finance',
+            'voided_at' => null,
+            'void_reason' => null,
+        ]);
+
+        // 1 voided sale (must be completely excluded from KPIs, transaction list, payment breakdown, and CSV!)
+        SaleTransaction::factory()->voided('Batal beli')->create([
+            'vehicle_id' => $soldVehicle->id,
+            'vehicle_label' => 'Unit Batal Void (2020)',
+            'brand' => 'Honda',
+            'buyer_name' => 'Pembeli Void Batal',
+            'deal_price' => 999_000_000,
+            'purchase_cost' => 800_000_000,
+            'reconditioning_cost' => 10_000_000,
+            'net_margin' => 189_000_000,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+
+        // Owner dashboard sees real KPIs & financial costs ONLY from active sale.
+        $this->actingAs($this->owner)
+            ->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/AdminDashboardPage')
+                ->where('canViewFinancialCosts', true)
+                ->where('kpis.readyVehiclesCount', 1)
+                ->where('kpis.activeVehiclesCount', 3)
+                ->where('kpis.totalStockValue', 600_000_000)
+                ->where('kpis.activeLeadsCount', 2)
+                ->where('kpis.newLeadsCount', 1)
+                ->where('kpis.soldTransactionsCount', 1)
+                ->where('kpis.totalRevenue', 295_000_000)
+                ->where('kpis.totalPurchaseCost', 260_000_000)
+                ->where('kpis.totalReconditioningCost', 5_000_000)
+                ->where('kpis.totalNetMargin', 30_000_000)
+                ->has('transactions', 1)
+                ->where('transactions.0.id', (string) $activeTx->id)
+                ->where('transactions.0.vehicleId', (string) $soldVehicle->id)
+                ->where('transactions.0.netMargin', 30_000_000)
+                ->has('paymentBreakdown', 1)
+                ->where('paymentBreakdown.0.name', 'Kredit')
+                ->where('paymentBreakdown.0.value', 295_000_000)
+                ->where('paymentBreakdown.0.pct', 100)
+            );
+
+        // Owner CSV export includes UTF-8 BOM, financial columns, active sale only, and neutralizes formula prefix.
+        $ownerCsvResponse = $this->actingAs($this->owner)->get('/admin/transactions/export');
+        $ownerCsvResponse->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $ownerCsvResponse->headers->get('Content-Type'));
+        $this->assertStringContainsString('mobilbagus-transaksi-', (string) $ownerCsvResponse->headers->get('Content-Disposition'));
+
+        $ownerCsv = $ownerCsvResponse->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $ownerCsv);
+        $this->assertStringContainsString('Tanggal,Unit,Pembeli,Metode,Leasing,"Harga Deal",HPP,Rekondisi,"Net Margin"', $ownerCsv);
+        $this->assertStringContainsString('Toyota Fortuner VRZ (2022)', $ownerCsv);
+        $this->assertStringContainsString("'=SUM(A1:A2) Bapak Aktif", $ownerCsv);
+        $this->assertStringContainsString('295000000,260000000,5000000,30000000', $ownerCsv);
+        $this->assertStringNotContainsString('Pembeli Void Batal', $ownerCsv);
+        $this->assertStringNotContainsString('Unit Batal Void', $ownerCsv);
+
+        // Sales role cannot see HPP/Rekondisi/Net Margin on Dashboard or in CSV export.
+        $this->actingAs($this->salesUser)
+            ->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/AdminDashboardPage')
+                ->where('canViewFinancialCosts', false)
+                ->where('kpis.totalRevenue', 295_000_000)
+                ->where('kpis.totalPurchaseCost', null)
+                ->where('kpis.totalReconditioningCost', null)
+                ->where('kpis.totalNetMargin', null)
+                ->where('transactions.0.purchaseCost', null)
+                ->where('transactions.0.reconditioningCost', null)
+                ->where('transactions.0.netMargin', null)
+            );
+
+        $salesCsvResponse = $this->actingAs($this->salesUser)->get('/admin/transactions/export');
+        $salesCsvResponse->assertOk();
+
+        $salesCsv = $salesCsvResponse->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $salesCsv);
+        $this->assertStringContainsString('Tanggal,Unit,Pembeli,Metode,Leasing,"Harga Deal"', $salesCsv);
+        $this->assertStringNotContainsString('HPP', $salesCsv);
+        $this->assertStringNotContainsString('Rekondisi', $salesCsv);
+        $this->assertStringNotContainsString('Net Margin', $salesCsv);
+        $this->assertStringNotContainsString('260000000', $salesCsv);
+        $this->assertStringNotContainsString('Pembeli Void Batal', $salesCsv);
+    }
+
+    public function test_sales_role_sees_sold_vehicle_active_transaction_metadata_with_gated_financial_costs(): void
+    {
+        $soldVehicle = Vehicle::factory()->sold()->create([
+            'brand' => 'Honda',
+            'model' => 'Brio',
+            'variant' => 'RS CVT',
+            'year' => 2022,
+            'price_cash' => 195_000_000,
+            'purchase_cost' => 170_000_000,
+            'reconditioning_cost' => 2_500_000,
+        ]);
+
+        $activeTx = SaleTransaction::factory()->create([
+            'vehicle_id' => $soldVehicle->id,
+            'vehicle_label' => 'Honda Brio RS CVT (2022)',
+            'brand' => 'Honda',
+            'buyer_name' => 'Ibu Sari',
+            'buyer_phone' => '081266554433',
+            'deal_price' => 190_000_000,
+            'purchase_cost' => 170_000_000,
+            'reconditioning_cost' => 2_500_000,
+            'net_margin' => 17_500_000,
+            'payment_method' => PaymentMethod::Kredit,
+            'leasing_partner' => 'BCA Finance',
+        ]);
+
+        // Sales role sees activeTransaction metadata (enabling Edit Transaksi & Batalkan SOLD)
+        // while all financial cost/margin fields remain strictly null.
+        $this->actingAs($this->salesUser)
+            ->get("/admin/inventory/{$soldVehicle->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/AdminVehicleDetailPage')
+                ->where('vehicle.id', (string) $soldVehicle->id)
+                ->where('vehicle.purchaseCost', null)
+                ->where('vehicle.reconditioningCost', null)
+                ->where('vehicle.activeTransaction.id', (string) $activeTx->id)
+                ->where('vehicle.activeTransaction.vehicleId', (string) $soldVehicle->id)
+                ->where('vehicle.activeTransaction.buyerName', 'Ibu Sari')
+                ->where('vehicle.activeTransaction.buyerPhone', '081266554433')
+                ->where('vehicle.activeTransaction.dealPrice', 190_000_000)
+                ->where('vehicle.activeTransaction.paymentMethod', 'Kredit')
+                ->where('vehicle.activeTransaction.leasingPartner', 'BCA Finance')
+                ->where('vehicle.activeTransaction.purchaseCost', null)
+                ->where('vehicle.activeTransaction.reconditioningCost', null)
+                ->where('vehicle.activeTransaction.netMargin', null)
+            );
+
+        // Owner role receives the full financial breakdown on the same endpoint.
+        $this->actingAs($this->owner)
+            ->get("/admin/inventory/{$soldVehicle->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('vehicle.activeTransaction.purchaseCost', 170_000_000)
+                ->where('vehicle.activeTransaction.reconditioningCost', 2_500_000)
+                ->where('vehicle.activeTransaction.netMargin', 17_500_000)
+            );
+    }
+}

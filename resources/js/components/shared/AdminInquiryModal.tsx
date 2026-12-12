@@ -1,0 +1,141 @@
+import type { FormEvent } from 'react';
+import { useEffect } from 'react';
+import { useForm, usePage } from '@inertiajs/react';
+import { Send } from 'lucide-react';
+import { buildWhatsAppMessage } from '../../lib/format';
+import type { InertiaSharedProps, PublicVehicle } from '../../types/showroom';
+import { Button, Input, Modal, Textarea } from '../ui/primitives';
+
+interface AdminInquiryModalProps {
+  open: boolean;
+  onClose: () => void;
+  vehicle?: PublicVehicle | null;
+}
+
+interface InquiryFormData {
+  customer_name: string;
+  phone: string;
+  vehicle_id: number | null;
+  source: 'Website WA';
+  notes: string;
+}
+
+export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalProps) {
+  const { settings } = usePage<InertiaSharedProps>().props;
+
+  const vehicleLabel = vehicle
+    ? `${vehicle.brand} ${vehicle.model} ${vehicle.variant} (${vehicle.year})`
+    : 'Konsultasi Umum Showroom';
+
+  const defaultNotes = vehicle
+    ? buildWhatsAppMessage(vehicle, undefined, settings.whatsappNumber).message
+    : `Halo ${settings.picName} (${settings.brandName}), saya ingin konsultasi mengenai unit mobil bekas yang tersedia.`;
+
+  const { data, setData, post, processing, errors, reset, clearErrors } = useForm<InquiryFormData>({
+    customer_name: '',
+    phone: '',
+    vehicle_id: vehicle ? Number(vehicle.id) : null,
+    source: 'Website WA',
+    notes: defaultNotes,
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    clearErrors();
+    setData((prev) => ({
+      ...prev,
+      vehicle_id: vehicle ? Number(vehicle.id) : null,
+      source: 'Website WA',
+      notes: defaultNotes,
+    }));
+  }, [open, vehicle?.id, defaultNotes]);
+
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    post('/inquiries', {
+      preserveScroll: true,
+      onSuccess: () => {
+        reset('customer_name', 'phone');
+        clearErrors();
+        onClose();
+      },
+    });
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`Kirim Pesan ke Admin (${settings.picName})`}
+      subtitle={vehicle ? vehicleLabel : `${settings.brandName} Padang · Balasan via WhatsApp`}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Anda *</label>
+            <Input
+              required
+              value={data.customer_name}
+              onChange={(e) => setData('customer_name', e.target.value)}
+              placeholder="cth. Budi Santoso"
+              aria-invalid={errors.customer_name ? 'true' : undefined}
+            />
+            {errors.customer_name && (
+              <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                {errors.customer_name}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">No. WhatsApp Anda *</label>
+            <Input
+              required
+              type="tel"
+              value={data.phone}
+              onChange={(e) => setData('phone', e.target.value)}
+              placeholder="0812xxxx"
+              aria-invalid={errors.phone ? 'true' : undefined}
+            />
+            {errors.phone && (
+              <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                {errors.phone}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-700">Pesan untuk Admin *</label>
+          <Textarea
+            required
+            rows={4}
+            value={data.notes}
+            onChange={(e) => setData('notes', e.target.value)}
+            placeholder="Tulis pertanyaan mengenai kondisi unit, simulasi kredit, atau jadwal cek unit..."
+            aria-invalid={errors.notes ? 'true' : undefined}
+          />
+          {errors.notes && (
+            <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+              {errors.notes}
+            </p>
+          )}
+        </div>
+
+        <p className="text-[11px] leading-relaxed text-zinc-500">
+          Pesan langsung masuk ke <strong>Web Admin</strong> beserta notifikasi perangkat. Admin kami akan
+          menghubungi Anda kembali melalui nomor WhatsApp yang dicantumkan.
+        </p>
+
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="outline" disabled={processing} onClick={onClose}>
+            Batal
+          </Button>
+          <Button type="submit" variant="primary" disabled={processing}>
+            <Send className="h-4 w-4" />
+            {processing ? 'Mengirim...' : 'Kirim Pesan ke Admin'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
