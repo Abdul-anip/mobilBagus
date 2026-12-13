@@ -33,6 +33,7 @@ type QuickPill =
   | 'ALL'
   | 'READY'
   | 'COMING_SOON'
+  | 'BOOKED'
   | 'SUV'
   | 'MPV'
   | 'Hatchback'
@@ -43,11 +44,18 @@ const PILLS: Array<{ id: QuickPill; label: string }> = [
   { id: 'ALL', label: 'Semua Unit' },
   { id: 'READY', label: 'Ready Stock' },
   { id: 'COMING_SOON', label: 'Coming Soon' },
+  { id: 'BOOKED', label: 'Booked' },
   { id: 'SUV', label: 'SUV' },
   { id: 'MPV', label: 'MPV' },
   { id: 'Hatchback', label: 'Hatchback' },
   { id: 'Diesel', label: 'Diesel' },
 ];
+
+const PRICE_BAND_LABELS: Record<string, string> = {
+  UNDER_175: 'Di bawah Rp175 jt',
+  '175_250': 'Rp175 jt – Rp250 jt',
+  ABOVE_250: 'Di atas Rp250 jt',
+};
 
 interface HomeCatalogPageProps {
   vehicles: PublicVehicle[];
@@ -102,6 +110,10 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
     () => vehicles.filter((v) => v.status === 'COMING_SOON').length,
     [vehicles],
   );
+  const bookedCount = useMemo(
+    () => vehicles.filter((v) => v.status === 'BOOKED').length,
+    [vehicles],
+  );
 
   const brands = useMemo(
     () => Array.from(new Set(vehicles.filter((v) => v.status !== 'SOLD').map((v) => v.brand))).sort(),
@@ -115,6 +127,7 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
       if (activePill === 'WISHLIST' && !wishlistIds.includes(v.id)) return false;
       if (activePill === 'READY' && v.status !== 'READY') return false;
       if (activePill === 'COMING_SOON' && v.status !== 'COMING_SOON') return false;
+      if (activePill === 'BOOKED' && v.status !== 'BOOKED') return false;
       if (['SUV', 'MPV', 'Hatchback'].includes(activePill) && v.bodyType !== activePill) return false;
       if (activePill === 'Diesel' && v.fuelType !== 'Diesel') return false;
 
@@ -142,6 +155,55 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
       return b.year - a.year;
     });
   }, [vehicles, wishlistIds, query, brandFilter, transmissionFilter, priceBand, activePill, sortBy]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onClear: () => void }> = [];
+    if (activePill !== 'ALL') {
+      const pillLabel =
+        activePill === 'WISHLIST'
+          ? 'Favorit'
+          : (PILLS.find((p) => p.id === activePill)?.label ?? activePill);
+      chips.push({
+        key: 'pill',
+        label: `Filter: ${pillLabel}`,
+        onClear: () => {
+          setActivePill('ALL');
+          if (isWishlistParam) syncWishlistQuery(false);
+        },
+      });
+    }
+    if (query.trim()) {
+      chips.push({
+        key: 'query',
+        label: `Cari: "${query.trim()}"`,
+        onClear: () => setQuery(''),
+      });
+    }
+    if (brandFilter !== 'ALL') {
+      chips.push({
+        key: 'brand',
+        label: `Merek: ${brandFilter}`,
+        onClear: () => setBrandFilter('ALL'),
+      });
+    }
+    if (transmissionFilter !== 'ALL') {
+      chips.push({
+        key: 'transmission',
+        label: `Transmisi: ${transmissionFilter}`,
+        onClear: () => setTransmissionFilter('ALL'),
+      });
+    }
+    if (priceBand !== 'ALL') {
+      chips.push({
+        key: 'price',
+        label: `Harga: ${PRICE_BAND_LABELS[priceBand] ?? priceBand}`,
+        onClear: () => setPriceBand('ALL'),
+      });
+    }
+    return chips;
+  }, [activePill, isWishlistParam, query, brandFilter, transmissionFilter, priceBand]);
+
+  const hasActiveFilters = activeFilterChips.length > 0;
 
   const resetFilters = () => {
     setQuery('');
@@ -180,6 +242,14 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
                   <span className="tabular-nums text-amber-400">
                     {comingSoonCount} Coming Soon
                   </span>
+                  {bookedCount > 0 && (
+                    <>
+                      <span className="text-zinc-600">·</span>
+                      <span className="tabular-nums text-sky-400">
+                        {bookedCount} Booked
+                      </span>
+                    </>
+                  )}
                   <span className="hidden text-zinc-600 sm:inline">·</span>
                   <span className="hidden text-zinc-400 sm:inline">{settings.address}</span>
                 </motion.div>
@@ -394,29 +464,71 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
 
         {/* Inventory Grid */}
         <section className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 sm:pt-7 lg:px-8">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex items-baseline gap-2">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-zinc-900">
-                Stok Showroom
-              </h2>
-              <span className="text-xs font-semibold text-zinc-500 tabular-nums">
-                ({filteredVehicles.length} unit)
-              </span>
+          <div className="mb-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <h2 className="font-display text-lg sm:text-xl font-bold text-zinc-900">
+                  Stok Showroom
+                </h2>
+                <span className="text-xs font-semibold text-zinc-500 tabular-nums">
+                  {hasActiveFilters
+                    ? `(${filteredVehicles.length} dari ${vehicles.length} unit)`
+                    : `(${filteredVehicles.length} unit)`}
+                </span>
+              </div>
+              {hasActiveFilters && (
+                <Button variant="outline" size="sm" onClick={resetFilters}>
+                  Reset Filter
+                </Button>
+              )}
             </div>
-            {(query || brandFilter !== 'ALL' || transmissionFilter !== 'ALL' || priceBand !== 'ALL' || activePill !== 'ALL') && (
-              <Button variant="outline" size="sm" onClick={resetFilters}>
-                Reset Filter
-              </Button>
+
+            {hasActiveFilters && (
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Filter aktif">
+                {activeFilterChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={chip.onClear}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 cursor-pointer"
+                  >
+                    <span>{chip.label}</span>
+                    <span aria-hidden="true" className="text-zinc-400">×</span>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
           {filteredVehicles.length === 0 ? (
-            <EmptyState
-              icon={<Car className="h-6 w-6" />}
-              title="Unit tidak ditemukan"
-              description={`Coba longgarkan filter pencarian atau hubungi ${settings.picName} untuk mencarikan unit sesuai budget Anda.`}
-              action={<Button onClick={resetFilters}>Tampilkan Semua Unit</Button>}
-            />
+            vehicles.length === 0 ? (
+              <EmptyState
+                icon={<Car className="h-6 w-6" />}
+                title="Belum ada stok aktif di katalog"
+                description={
+                  soldCount > 0
+                    ? `Saat ini belum ada unit berstatus Ready, Coming Soon, atau Booked. Tersedia ${soldCount} unit terjual di Galeri Terjual, atau hubungi ${settings.picName} untuk pesan unit incaran Anda.`
+                    : `Stok showroom sedang diperbarui. Hubungi ${settings.picName} untuk informasi unit terbaru yang akan masuk.`
+                }
+                action={
+                  soldCount > 0 ? (
+                    <Link
+                      href="/terjual"
+                      className="inline-flex h-10 items-center justify-center rounded-xl bg-[#0D0D0F] px-4 text-xs font-semibold text-white transition hover:bg-zinc-800"
+                    >
+                      Lihat Galeri Terjual ({soldCount})
+                    </Link>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={<Car className="h-6 w-6" />}
+                title="Unit tidak ditemukan untuk filter aktif"
+                description={`Ada ${vehicles.length} unit aktif di showroom, namun tidak ada yang cocok dengan filter saat ini. Reset filter untuk melihat seluruh stok.`}
+                action={<Button onClick={resetFilters}>Tampilkan Semua Unit</Button>}
+              />
+            )
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
               {filteredVehicles.map((v) => {

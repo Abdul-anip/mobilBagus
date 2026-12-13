@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\BodyType;
 use App\Enums\CreditInsuranceType;
+use App\Enums\PaymentMethod;
 use App\Enums\TransmissionType;
 use App\Enums\UserRole;
 use App\Enums\VehicleStatus;
@@ -12,6 +13,7 @@ use App\Models\ShowroomSetting;
 use App\Models\User;
 use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -69,7 +71,7 @@ class PublicCatalogPrivacyTest extends TestCase
                     ->where('vehicles.0.creditInstallment', 4_850_000)
                     ->where('vehicles.0.creditTenor', 48)
                     ->where('vehicles.0.creditInsurance', 'All Risk')
-                    ->where('vehicles.0.photos.0', Storage::disk('public')->url('vehicles/rush-cover.jpg'))
+                    ->where('vehicles.0.photos.0', '/storage/vehicles/rush-cover.jpg')
                     ->missing('vehicles.0.purchaseCost')
                     ->missing('vehicles.0.reconditioningCost')
                     ->missing('vehicles.0.netMargin')
@@ -365,6 +367,93 @@ class PublicCatalogPrivacyTest extends TestCase
                 ->where('vehicle.taxExpiry', null)
                 ->where('vehicle.highlights', [])
                 ->where('vehicle.photos', ['/cars/IMG_8462.PNG'])
+            );
+    }
+
+    public function test_admin_created_vehicle_appears_in_public_catalog_across_ready_coming_soon_booked_and_moves_to_sold_gallery(): void
+    {
+        Storage::fake('public');
+        ShowroomSetting::create(ShowroomSetting::defaults());
+        $owner = User::factory()->create(['is_active' => true]);
+
+        // 1. Create a READY vehicle via Admin Inventory with uploaded photo.
+        $this->actingAs($owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Honda',
+                'model' => 'CR-V',
+                'variant' => '1.5 Turbo Prestige',
+                'year' => 2021,
+                'transmission' => 'Matic',
+                'tax_status' => 'Hidup',
+                'status' => VehicleStatus::Ready->value,
+                'price_cash' => 420_000_000,
+                'purchase_cost' => 385_000_000,
+                'reconditioning_cost' => 3_500_000,
+                'new_photos' => [UploadedFile::fake()->image('crv-front.jpg', 800, 600)],
+            ])
+            ->assertRedirect();
+
+        $vehicle = Vehicle::query()->latest('id')->firstOrFail();
+
+        // Appears in public catalog as READY with root-relative /storage/ photo URL.
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('customer/HomeCatalogPage')
+                ->has('vehicles', 1)
+                ->where('vehicles.0.id', (string) $vehicle->id)
+                ->where('vehicles.0.status', 'READY')
+                ->where('vehicles.0.photos.0', fn ($url) => is_string($url) && str_starts_with($url, '/storage/vehicles/'))
+            );
+
+        // 2. Update status to COMING_SOON -> still visible in public catalog.
+        $this->actingAs($owner)
+            ->patch("/admin/inventory/{$vehicle->id}/status", ['status' => VehicleStatus::ComingSoon->value])
+            ->assertRedirect();
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('vehicles', 1)
+                ->where('vehicles.0.status', 'COMING_SOON')
+            );
+
+        // 3. Update status to BOOKED -> still visible in public catalog.
+        $this->actingAs($owner)
+            ->patch("/admin/inventory/{$vehicle->id}/status", ['status' => VehicleStatus::Booked->value])
+            ->assertRedirect();
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('vehicles', 1)
+                ->where('vehicles.0.status', 'BOOKED')
+            );
+
+        // 4. Mark as SOLD -> leaves / catalog and appears in /terjual.
+        $this->actingAs($owner)
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Budi Santoso',
+                'buyer_phone' => '0812-3456-789',
+                'deal_price' => 415_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+            ->assertRedirect();
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('vehicles', 0)
+                ->where('soldCount', 1)
+            );
+
+        $this->get('/terjual')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('soldVehicles', 1)
+                ->where('soldVehicles.0.id', (string) $vehicle->id)
+                ->where('soldVehicles.0.status', 'SOLD')
+                ->where('soldVehicles.0.priceCash', null)
             );
     }
 }
