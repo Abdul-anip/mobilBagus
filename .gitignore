@@ -15,6 +15,10 @@ dist-ssr
 .env.backup
 .env.production
 .env.local
+.env.*.local
+!.env.example
+*.dump
+*.sql
 .vite
 .vercel
 /storage/*.key
@@ -43,3 +47,8 @@ Thumbs.db
 # Agent & SDD scratch
 .superpowers/
 .ecc/
+
+# Local raw showroom assets & scratch
+katalog/
+New folder/
++62*.zip
