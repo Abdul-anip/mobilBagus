@@ -169,7 +169,7 @@ class InventoryAndPhotoTest extends TestCase
             );
     }
 
-    public function test_upload_rejects_more_than_6_photos_or_non_image_file(): void
+    public function test_upload_rejects_more_than_20_photos_or_non_image_file(): void
     {
         Storage::fake('public');
 
@@ -184,16 +184,16 @@ class InventoryAndPhotoTest extends TestCase
             'price_cash' => 225_000_000,
         ];
 
-        // 7 images on create must fail validation.
-        $sevenPhotos = array_map(
-            static fn (int $i) => UploadedFile::fake()->image("car-{$i}.jpg", 640, 480),
-            range(1, 7),
+        // 21 images on create must fail validation (safety cap = 20).
+        $twentyOnePhotos = array_map(
+            static fn (int $i) => UploadedFile::fake()->image("car-{$i}.jpg", 320, 240),
+            range(1, 21),
         );
 
         $this->actingAs($this->owner)
             ->post('/admin/inventory', [
                 ...$basePayload,
-                'new_photos' => $sevenPhotos,
+                'new_photos' => $twentyOnePhotos,
             ])
             ->assertSessionHasErrors('new_photos');
 
@@ -214,11 +214,11 @@ class InventoryAndPhotoTest extends TestCase
             ])
             ->assertSessionHasErrors('new_photos.0');
 
-        // kept_photo_ids + new_photos > 6 on update must be rejected.
+        // kept_photo_ids (18) + new_photos (3) = 21 > 20 on update must be rejected.
         $vehicle = Vehicle::factory()->create();
         $keptIds = [];
-        for ($i = 0; $i < 4; $i++) {
-            $path = UploadedFile::fake()->image("keep-{$i}.jpg")->store("vehicles/{$vehicle->id}", 'public');
+        for ($i = 0; $i < 18; $i++) {
+            $path = UploadedFile::fake()->image("keep-{$i}.jpg", 120, 90)->store("vehicles/{$vehicle->id}", 'public');
             $keptIds[] = VehiclePhoto::create([
                 'vehicle_id' => $vehicle->id,
                 'path' => $path,
@@ -227,12 +227,13 @@ class InventoryAndPhotoTest extends TestCase
         }
 
         $threeNew = [
-            UploadedFile::fake()->image('extra-1.jpg'),
-            UploadedFile::fake()->image('extra-2.jpg'),
-            UploadedFile::fake()->image('extra-3.jpg'),
+            UploadedFile::fake()->image('extra-1.jpg', 120, 90),
+            UploadedFile::fake()->image('extra-2.jpg', 120, 90),
+            UploadedFile::fake()->image('extra-3.jpg', 120, 90),
         ];
 
         $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
             ->post("/admin/inventory/{$vehicle->id}", [
                 '_method' => 'PUT',
                 ...$basePayload,
@@ -241,7 +242,7 @@ class InventoryAndPhotoTest extends TestCase
             ])
             ->assertSessionHasErrors('new_photos');
 
-        $this->assertCount(4, $vehicle->fresh()->photos);
+        $this->assertCount(18, $vehicle->fresh()->photos);
     }
 
     public function test_update_vehicle_via_post_method_spoofing_adds_reorders_cover_and_deletes_removed_files_from_storage(): void
@@ -387,5 +388,146 @@ class InventoryAndPhotoTest extends TestCase
             ->assertSessionHas('error');
 
         $this->assertNotSoftDeleted('vehicles', ['id' => $soldVehicle->id]);
+    }
+
+    public function test_uploaded_photos_render_as_root_relative_storage_urls_in_admin_and_public_catalog(): void
+    {
+        Storage::fake('public');
+        config(['app.url' => 'http://localhost']);
+
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Honda',
+                'model' => 'Jazz',
+                'variant' => 'RS CVT',
+                'year' => 2020,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::Ready->value,
+                'price_cash' => 245_000_000,
+                'new_photos' => [
+                    UploadedFile::fake()->image('jazz-front.jpg', 800, 600),
+                ],
+            ])
+            ->assertRedirect('/admin/inventory')
+            ->assertSessionHasNoErrors();
+
+        $vehicle = Vehicle::with('photos')->firstOrFail();
+        $this->assertCount(1, $vehicle->photos);
+        $expectedUrl = '/storage/'.$vehicle->photos->first()->path;
+
+        $this->actingAs($this->owner)
+            ->get("/admin/inventory/{$vehicle->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/AdminVehicleDetailPage')
+                ->where('vehicle.photos.0', $expectedUrl)
+                ->where('vehicle.photoItems.0.url', $expectedUrl)
+            );
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('customer/HomeCatalogPage')
+                ->where('vehicles.0.photos.0', $expectedUrl)
+            );
+
+        $this->get("/mobil/{$vehicle->slug}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('customer/VehicleDetailPage')
+                ->where('vehicle.photos.0', $expectedUrl)
+            );
+    }
+
+    public function test_vehicle_accepts_more_than_6_photos_and_over_5mb_photo_and_supports_edit_add_remove(): void
+    {
+        Storage::fake('public');
+
+        $photos = array_map(
+            static fn (int $i) => UploadedFile::fake()->image("gallery-{$i}.jpg", 400, 300),
+            range(1, 7),
+        );
+        // 8th photo intentionally exceeds the old 5 MB (5120 KB) limit.
+        $photos[] = UploadedFile::fake()->image('large-photo.jpg', 400, 300)->size(6144);
+
+        $basePayload = [
+            'brand' => 'Toyota',
+            'model' => 'Innova Zenix',
+            'variant' => 'V Hybrid',
+            'year' => 2024,
+            'transmission' => TransmissionType::Matic->value,
+            'tax_status' => TaxStatus::Hidup->value,
+            'status' => VehicleStatus::Ready->value,
+            'price_cash' => 485_000_000,
+        ];
+
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                ...$basePayload,
+                'new_photos' => $photos,
+            ])
+            ->assertRedirect('/admin/inventory')
+            ->assertSessionHasNoErrors();
+
+        $vehicle = Vehicle::with('photos')->firstOrFail();
+        $this->assertCount(8, $vehicle->photos);
+
+        foreach ($vehicle->photos as $photo) {
+            Storage::disk('public')->assertExists($photo->path);
+        }
+
+        // All 8 photos appear in admin detail and public catalog.
+        $this->actingAs($this->owner)
+            ->get("/admin/inventory/{$vehicle->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('admin/AdminVehicleDetailPage')
+                ->has('vehicle.photos', 8)
+                ->has('vehicle.photoItems', 8)
+            );
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('customer/HomeCatalogPage')
+                ->has('vehicles.0.photos', 8)
+            );
+
+        $this->get("/mobil/{$vehicle->slug}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('customer/VehicleDetailPage')
+                ->has('vehicle.photos', 8)
+            );
+
+        // Edit the same vehicle: remove 1 photo and add 1 new >5MB photo.
+        $removedPhoto = $vehicle->photos->last();
+        $keptIds = $vehicle->photos->take(7)->pluck('id')->all();
+
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}", [
+                '_method' => 'PUT',
+                ...$basePayload,
+                'sync_photos' => '1',
+                'kept_photo_ids' => $keptIds,
+                'new_photos' => [
+                    UploadedFile::fake()->image('replacement-large.jpg', 400, 300)->size(7168),
+                ],
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHasNoErrors();
+
+        $updatedVehicle = $vehicle->fresh('photos');
+        $this->assertCount(8, $updatedVehicle->photos);
+        Storage::disk('public')->assertMissing($removedPhoto->path);
+
+        $this->get("/mobil/{$updatedVehicle->slug}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('customer/VehicleDetailPage')
+                ->has('vehicle.photos', 8)
+            );
     }
 }

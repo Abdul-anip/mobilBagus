@@ -1,7 +1,7 @@
 // ponytail: stores compressed JPEG data URLs in localStorage (~5MB browser ceiling);
 // upgrade path: upload File to cloud storage (Vercel Blob / Supabase Storage) and persist returned URLs.
 
-export const MAX_VEHICLE_PHOTOS = 6;
+export const MAX_VEHICLE_PHOTOS = 20;
 export const DEFAULT_VEHICLE_PHOTOS = ['/cars/IMG_8462.PNG', '/cars/IMG_8463.PNG'];
 
 export function computeScaledSize(

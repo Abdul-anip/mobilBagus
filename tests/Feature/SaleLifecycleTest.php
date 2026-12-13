@@ -86,7 +86,7 @@ class SaleLifecycleTest extends TestCase
         $this->assertSame('Toyota Innova Reborn 2.4 G Diesel AT (2021)', $transaction->vehicle_label);
         $this->assertSame('Toyota', $transaction->brand);
         $this->assertSame('Bapak Zulfikar', $transaction->buyer_name);
-        $this->assertSame('081277001122', $transaction->buyer_phone);
+        $this->assertSame('6281277001122', $transaction->buyer_phone);
         $this->assertSame(358_000_000, $transaction->deal_price);
         $this->assertSame(328_000_000, $transaction->purchase_cost);
         $this->assertSame(4_500_000, $transaction->reconditioning_cost);
@@ -115,6 +115,7 @@ class SaleLifecycleTest extends TestCase
             ->from("/admin/inventory/{$vehicle->id}")
             ->post("/admin/inventory/{$vehicle->id}/sold", [
                 'buyer_name' => 'Ibu Rahma',
+                'buyer_phone' => '081277001133',
                 'deal_price' => 230_000_000,
                 'payment_method' => PaymentMethod::Cash->value,
             ])
@@ -126,6 +127,7 @@ class SaleLifecycleTest extends TestCase
             ->from("/admin/inventory/{$vehicle->id}")
             ->post("/admin/inventory/{$vehicle->id}/sold", [
                 'buyer_name' => 'Pembeli Ganda',
+                'buyer_phone' => '081277001144',
                 'deal_price' => 232_000_000,
                 'payment_method' => PaymentMethod::Kredit->value,
                 'leasing_partner' => 'BCA Finance',
@@ -178,7 +180,7 @@ class SaleLifecycleTest extends TestCase
         $transaction->refresh();
 
         $this->assertSame('Bapak Hendri Koreksi', $transaction->buyer_name);
-        $this->assertSame('081399887766', $transaction->buyer_phone);
+        $this->assertSame('6281399887766', $transaction->buyer_phone);
         $this->assertSame(250_000_000, $transaction->deal_price);
         // 250_000_000 - 225_000_000 - 5_000_000 = 20_000_000
         $this->assertSame(20_000_000, $transaction->net_margin);
@@ -196,6 +198,7 @@ class SaleLifecycleTest extends TestCase
             ->from('/admin')
             ->patch("/admin/transactions/{$transaction->id}", [
                 'buyer_name' => 'Tidak Boleh Berubah',
+                'buyer_phone' => '081399887766',
                 'deal_price' => 245_000_000,
                 'payment_method' => PaymentMethod::Cash->value,
             ])
@@ -224,6 +227,7 @@ class SaleLifecycleTest extends TestCase
         $this->actingAs($this->owner)
             ->post("/admin/inventory/{$vehicle->id}/sold", [
                 'buyer_name' => 'Pembeli Pertama',
+                'buyer_phone' => '081266001122',
                 'deal_price' => 378_000_000,
                 'payment_method' => PaymentMethod::Kredit->value,
                 'leasing_partner' => 'Mandiri Tunas Finance',
@@ -272,6 +276,7 @@ class SaleLifecycleTest extends TestCase
         $this->actingAs($this->owner)
             ->post("/admin/inventory/{$vehicle->id}/sold", [
                 'buyer_name' => 'Pembeli Kedua',
+                'buyer_phone' => '+62 813-6600-2233',
                 'deal_price' => 382_000_000,
                 'payment_method' => PaymentMethod::Cash->value,
             ])
@@ -471,5 +476,172 @@ class SaleLifecycleTest extends TestCase
                 ->where('vehicle.activeTransaction.reconditioningCost', 2_500_000)
                 ->where('vehicle.activeTransaction.netMargin', 17_500_000)
             );
+    }
+
+    public function test_mark_sold_rejects_missing_or_blank_buyer_phone(): void
+    {
+        $vehicle = Vehicle::factory()->create([
+            'price_cash' => 210_000_000,
+        ]);
+
+        foreach ([null, '', '   '] as $emptyPhone) {
+            $payload = [
+                'buyer_name' => 'Pak Hendra',
+                'deal_price' => 205_000_000,
+                'payment_method' => 'Cash',
+            ];
+
+            if ($emptyPhone !== null) {
+                $payload['buyer_phone'] = $emptyPhone;
+            }
+
+            $this->actingAs($this->owner)
+                ->from("/admin/inventory/{$vehicle->id}")
+                ->post("/admin/inventory/{$vehicle->id}/sold", $payload)
+                ->assertRedirect("/admin/inventory/{$vehicle->id}")
+                ->assertSessionHasErrors([
+                    'buyer_phone' => 'Nomor WhatsApp pembeli wajib diisi.',
+                ]);
+        }
+
+        $this->assertSame(0, SaleTransaction::count());
+        $this->assertSame(VehicleStatus::Ready, $vehicle->fresh()->status);
+    }
+
+    public function test_mark_sold_and_edit_transaction_reject_invalid_buyer_phone_formats(): void
+    {
+        $vehicle = Vehicle::factory()->create([
+            'price_cash' => 210_000_000,
+        ]);
+
+        foreach (['abc', '12345', '+15551234567', '0801234567'] as $invalidPhone) {
+            $this->actingAs($this->owner)
+                ->from("/admin/inventory/{$vehicle->id}")
+                ->post("/admin/inventory/{$vehicle->id}/sold", [
+                    'buyer_name' => 'Pak Hendra',
+                    'buyer_phone' => $invalidPhone,
+                    'deal_price' => 205_000_000,
+                    'payment_method' => 'Cash',
+                ])
+                ->assertRedirect("/admin/inventory/{$vehicle->id}")
+                ->assertSessionHasErrors([
+                    'buyer_phone' => 'Masukkan nomor WhatsApp Indonesia yang valid (cth. 0812xxxx atau +62812xxxx).',
+                ]);
+        }
+
+        $this->assertSame(0, SaleTransaction::count());
+
+        // Legacy transaction with null buyer_phone must also supply a valid Indonesian number on edit.
+        $soldVehicle = Vehicle::factory()->sold()->create();
+        $legacyTx = SaleTransaction::factory()->create([
+            'vehicle_id' => $soldVehicle->id,
+            'buyer_name' => 'Pembeli Lama',
+            'buyer_phone' => null,
+            'deal_price' => 180_000_000,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$soldVehicle->id}")
+            ->patch("/admin/transactions/{$legacyTx->id}", [
+                'buyer_name' => 'Pembeli Lama',
+                'buyer_phone' => '',
+                'deal_price' => 180_000_000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertRedirect("/admin/inventory/{$soldVehicle->id}")
+            ->assertSessionHasErrors([
+                'buyer_phone' => 'Nomor WhatsApp pembeli wajib diisi.',
+            ]);
+
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$soldVehicle->id}")
+            ->patch("/admin/transactions/{$legacyTx->id}", [
+                'buyer_name' => 'Pembeli Lama',
+                'buyer_phone' => 'bukan-nomor',
+                'deal_price' => 180_000_000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertRedirect("/admin/inventory/{$soldVehicle->id}")
+            ->assertSessionHasErrors([
+                'buyer_phone' => 'Masukkan nomor WhatsApp Indonesia yang valid (cth. 0812xxxx atau +62812xxxx).',
+            ]);
+    }
+
+    public function test_mark_sold_and_edit_transaction_normalize_buyer_phone_to_62_and_keep_it_private(): void
+    {
+        $vehicleLocalPrefix = Vehicle::factory()->create([
+            'brand' => 'Toyota',
+            'model' => 'Avanza',
+            'price_cash' => 220_000_000,
+        ]);
+
+        $vehiclePlusPrefix = Vehicle::factory()->create([
+            'brand' => 'Honda',
+            'model' => 'HR-V',
+            'price_cash' => 310_000_000,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicleLocalPrefix->id}")
+            ->post("/admin/inventory/{$vehicleLocalPrefix->id}/sold", [
+                'buyer_name' => 'Ibu Rina',
+                'buyer_phone' => '0812-3456-789',
+                'deal_price' => 215_000_000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicleLocalPrefix->id}")
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehiclePlusPrefix->id}")
+            ->post("/admin/inventory/{$vehiclePlusPrefix->id}/sold", [
+                'buyer_name' => 'Pak Doni',
+                'buyer_phone' => '+62 813-9988-7766',
+                'deal_price' => 305_000_000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertRedirect("/admin/inventory/{$vehiclePlusPrefix->id}")
+            ->assertSessionHasNoErrors();
+
+        $txLocal = SaleTransaction::active()->where('vehicle_id', $vehicleLocalPrefix->id)->firstOrFail();
+        $txPlus = SaleTransaction::active()->where('vehicle_id', $vehiclePlusPrefix->id)->firstOrFail();
+
+        $this->assertSame('628123456789', $txLocal->buyer_phone);
+        $this->assertSame('6281399887766', $txPlus->buyer_phone);
+
+        // Editing also normalizes formatted +62 inputs to 62…
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicleLocalPrefix->id}")
+            ->patch("/admin/transactions/{$txLocal->id}", [
+                'buyer_name' => 'Ibu Rina',
+                'buyer_phone' => '+62 (811) 2233-4455',
+                'deal_price' => 216_000_000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicleLocalPrefix->id}")
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('6281122334455', $txLocal->fresh()->buyer_phone);
+
+        // Public /terjual gallery must never expose buyerPhone or phone digits.
+        $publicResponse = $this->get('/terjual')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('customer/SoldGalleryPage')
+                ->has('soldVehicles', 2)
+                ->missing('soldVehicles.0.buyerPhone')
+                ->missing('soldVehicles.1.buyerPhone')
+            );
+        $this->assertStringNotContainsString('6281122334455', $publicResponse->getContent());
+        $this->assertStringNotContainsString('6281399887766', $publicResponse->getContent());
+
+        // CSV export must never expose buyer_phone.
+        $csvResponse = $this->actingAs($this->owner)
+            ->get('/admin/transactions/export')
+            ->assertOk();
+        $csvContent = $csvResponse->streamedContent();
+        $this->assertStringNotContainsString('6281122334455', $csvContent);
+        $this->assertStringNotContainsString('6281399887766', $csvContent);
     }
 }

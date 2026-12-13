@@ -12,7 +12,7 @@ use Throwable;
 
 class SyncVehiclePhotosAction
 {
-    public const MAX_PHOTOS = 6;
+    public const MAX_PHOTOS = 20;
 
     /**
      * Synchronize a vehicle's photos atomically with the public storage disk.

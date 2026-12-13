@@ -127,6 +127,10 @@ class AdminVehicleData
             return $path;
         }
 
+        if (config('filesystems.disks.public.driver') === 'local') {
+            return '/storage/'.ltrim($path, '/');
+        }
+
         return Storage::disk('public')->url($path);
     }
 }

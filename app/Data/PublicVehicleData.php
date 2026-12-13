@@ -5,7 +5,6 @@ namespace App\Data;
 use App\Enums\VehicleStatus;
 use App\Models\Vehicle;
 use App\Models\VehiclePhoto;
-use Illuminate\Support\Facades\Storage;
 
 class PublicVehicleData
 {
@@ -22,13 +21,7 @@ class PublicVehicleData
         $isSold = $vehicle->status === VehicleStatus::Sold;
 
         $photos = $vehicle->photos
-            ->map(static function (VehiclePhoto $photo): string {
-                if (str_starts_with($photo->path, '/') || str_starts_with($photo->path, 'http')) {
-                    return $photo->path;
-                }
-
-                return Storage::disk('public')->url($photo->path);
-            })
+            ->map(static fn (VehiclePhoto $photo): string => AdminVehicleData::resolvePhotoUrl($photo->path))
             ->values()
             ->all();
 

@@ -13,6 +13,27 @@ class MarkVehicleSoldRequest extends FormRequest
         return $this->user() !== null;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $phone = $this->input('buyer_phone');
+
+        if (! is_string($phone)) {
+            return;
+        }
+
+        $cleaned = preg_replace('/[\s\-.()]+/', '', trim($phone)) ?? trim($phone);
+
+        if (preg_match(StoreInquiryRequest::PHONE_REGEX, $cleaned) === 1) {
+            if (str_starts_with($cleaned, '+62')) {
+                $cleaned = '62'.substr($cleaned, 3);
+            } elseif (str_starts_with($cleaned, '0')) {
+                $cleaned = '62'.substr($cleaned, 1);
+            }
+        }
+
+        $this->merge(['buyer_phone' => $cleaned]);
+    }
+
     /**
      * @return array<string, array<int, mixed>>
      */
@@ -20,7 +41,7 @@ class MarkVehicleSoldRequest extends FormRequest
     {
         return [
             'buyer_name' => ['required', 'string', 'min:2', 'max:120'],
-            'buyer_phone' => ['nullable', 'string', 'max:30'],
+            'buyer_phone' => ['required', 'string', 'regex:'.StoreInquiryRequest::PHONE_REGEX],
             'deal_price' => ['required', 'integer', 'min:1000000', 'max:10000000000'],
             'payment_method' => ['required', Rule::in(array_column(PaymentMethod::cases(), 'value'))],
             'leasing_partner' => ['nullable', 'string', 'max:100'],
@@ -37,7 +58,8 @@ class MarkVehicleSoldRequest extends FormRequest
             'buyer_name.required' => 'Nama pembeli wajib diisi.',
             'buyer_name.min' => 'Nama pembeli minimal 2 karakter.',
             'buyer_name.max' => 'Nama pembeli maksimal 120 karakter.',
-            'buyer_phone.max' => 'Nomor telepon pembeli maksimal 30 karakter.',
+            'buyer_phone.required' => 'Nomor WhatsApp pembeli wajib diisi.',
+            'buyer_phone.regex' => 'Masukkan nomor WhatsApp Indonesia yang valid (cth. 0812xxxx atau +62812xxxx).',
             'deal_price.required' => 'Harga deal final wajib diisi.',
             'deal_price.integer' => 'Harga deal final harus berupa angka bulat.',
             'deal_price.min' => 'Harga deal final minimal Rp1.000.000.',

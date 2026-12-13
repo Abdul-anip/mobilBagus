@@ -693,11 +693,11 @@ export function VehicleFormModal({
                   {uploadingPhotos ? 'Mengompres foto…' : 'Pilih Foto Mobil dari Perangkat'}
                 </span>
                 <span className="text-[10px] text-zinc-400">
-                  JPG/PNG/WebP · Maks. {MAX_VEHICLE_PHOTOS} foto (5 MB/foto)
+                  JPG/PNG/WebP · Otomatis dikompres · Maks. {MAX_VEHICLE_PHOTOS} foto
                 </span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   multiple
                   disabled={uploadingPhotos || photoEntries.length >= MAX_VEHICLE_PHOTOS}
                   onChange={handlePhotoFilesChange}
@@ -966,6 +966,19 @@ const LEASING_PARTNERS = [
   'BSI Oto',
 ] as const;
 
+const ID_WHATSAPP_REGEX = /^(?:\+?62|0)8[1-9][0-9]{6,11}$/;
+
+function validateBuyerPhone(raw: string): string | null {
+  const cleaned = raw.trim().replace(/[\s\-.()]+/g, '');
+  if (!cleaned) {
+    return 'Nomor WhatsApp pembeli wajib diisi.';
+  }
+  if (!ID_WHATSAPP_REGEX.test(cleaned)) {
+    return 'Masukkan nomor WhatsApp Indonesia yang valid (cth. 0812xxxx atau +62812xxxx).';
+  }
+  return null;
+}
+
 interface SaleFormPayload {
   buyer_name: string;
   buyer_phone: string;
@@ -1025,6 +1038,12 @@ export function VehicleSaleModal({
       toast.error('Nama pembeli wajib diisi (minimal 2 karakter).');
       return;
     }
+    const phoneError = validateBuyerPhone(saleForm.data.buyer_phone);
+    if (phoneError) {
+      saleForm.setError('buyer_phone', phoneError);
+      toast.error(phoneError);
+      return;
+    }
     if (!Number.isFinite(dealPriceNum) || dealPriceNum < 1_000_000) {
       toast.error('Harga deal final minimal Rp1.000.000.');
       return;
@@ -1032,7 +1051,7 @@ export function VehicleSaleModal({
 
     saleForm.transform((data) => ({
       buyer_name: data.buyer_name.trim(),
-      buyer_phone: data.buyer_phone.trim() || null,
+      buyer_phone: data.buyer_phone.trim(),
       deal_price: Math.round(Number(data.deal_price) || 0),
       payment_method: data.payment_method,
       leasing_partner: data.payment_method === 'Kredit' ? data.leasing_partner.trim() || null : null,
@@ -1084,16 +1103,22 @@ export function VehicleSaleModal({
             </div>
             <div>
               <label htmlFor="sale-buyer-phone" className="mb-1 block text-xs font-medium">
-                No. WhatsApp Pembeli
+                No. WhatsApp Pembeli *
               </label>
               <Input
                 id="sale-buyer-phone"
+                type="tel"
+                required
+                aria-invalid={Boolean(saleForm.errors.buyer_phone)}
                 value={saleForm.data.buyer_phone}
-                onChange={(e) => saleForm.setData('buyer_phone', e.target.value)}
-                placeholder="0812xxxx"
+                onChange={(e) => {
+                  saleForm.setData('buyer_phone', e.target.value);
+                  if (saleForm.errors.buyer_phone) saleForm.clearErrors('buyer_phone');
+                }}
+                placeholder="cth. 0812xxxx atau +62812xxxx"
               />
               {saleForm.errors.buyer_phone && (
-                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
                   {saleForm.errors.buyer_phone}
                 </p>
               )}
@@ -1265,6 +1290,12 @@ export function TransactionEditModal({
       toast.error('Nama pembeli wajib diisi (minimal 2 karakter).');
       return;
     }
+    const phoneError = validateBuyerPhone(editForm.data.buyer_phone);
+    if (phoneError) {
+      editForm.setError('buyer_phone', phoneError);
+      toast.error(phoneError);
+      return;
+    }
     if (!Number.isFinite(dealPriceNum) || dealPriceNum < 1_000_000) {
       toast.error('Harga deal final minimal Rp1.000.000.');
       return;
@@ -1272,7 +1303,7 @@ export function TransactionEditModal({
 
     editForm.transform((data) => ({
       buyer_name: data.buyer_name.trim(),
-      buyer_phone: data.buyer_phone.trim() || null,
+      buyer_phone: data.buyer_phone.trim(),
       deal_price: Math.round(Number(data.deal_price) || 0),
       payment_method: data.payment_method,
       leasing_partner: data.payment_method === 'Kredit' ? data.leasing_partner.trim() || null : null,
@@ -1319,16 +1350,22 @@ export function TransactionEditModal({
             </div>
             <div>
               <label htmlFor="tx-edit-buyer-phone" className="mb-1 block text-xs font-medium">
-                No. WhatsApp Pembeli
+                No. WhatsApp Pembeli *
               </label>
               <Input
                 id="tx-edit-buyer-phone"
+                type="tel"
+                required
+                aria-invalid={Boolean(editForm.errors.buyer_phone)}
                 value={editForm.data.buyer_phone}
-                onChange={(e) => editForm.setData('buyer_phone', e.target.value)}
-                placeholder="0812xxxx"
+                onChange={(e) => {
+                  editForm.setData('buyer_phone', e.target.value);
+                  if (editForm.errors.buyer_phone) editForm.clearErrors('buyer_phone');
+                }}
+                placeholder="cth. 0812xxxx atau +62812xxxx"
               />
               {editForm.errors.buyer_phone && (
-                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
                   {editForm.errors.buyer_phone}
                 </p>
               )}

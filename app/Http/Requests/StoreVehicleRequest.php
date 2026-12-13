@@ -96,7 +96,7 @@ class StoreVehicleRequest extends FormRequest
             'inspection_checklist.*.notes' => ['nullable', 'string', 'max:300'],
 
             'new_photos' => ['nullable', 'array', 'max:'.SyncVehiclePhotosAction::MAX_PHOTOS],
-            'new_photos.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'new_photos.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp'],
             'kept_photo_ids' => ['nullable', 'array', 'max:'.SyncVehiclePhotosAction::MAX_PHOTOS],
             'kept_photo_ids.*' => ['integer'],
             'primary_photo_key' => ['nullable', 'string', 'max:40'],
@@ -141,11 +141,10 @@ class StoreVehicleRequest extends FormRequest
             'price_cash.required' => 'Harga jual cash wajib diisi.',
             'price_cash.min' => 'Harga jual cash minimal Rp1.000.000.',
             'price_cash.max' => 'Harga jual cash maksimal Rp10.000.000.000.',
-            'new_photos.max' => 'Maksimal 6 foto per unit kendaraan.',
+            'new_photos.max' => 'Maksimal '.SyncVehiclePhotosAction::MAX_PHOTOS.' foto per unit kendaraan.',
             'new_photos.*.image' => 'Setiap file yang diunggah harus berupa gambar valid.',
             'new_photos.*.mimes' => 'Format foto yang didukung hanya JPG, PNG, atau WebP.',
-            'new_photos.*.max' => 'Ukuran setiap foto maksimal 5 MB.',
-            'kept_photo_ids.max' => 'Maksimal 6 foto per unit kendaraan.',
+            'kept_photo_ids.max' => 'Maksimal '.SyncVehiclePhotosAction::MAX_PHOTOS.' foto per unit kendaraan.',
         ];
     }
 }

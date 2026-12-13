@@ -52,7 +52,7 @@ npm run build            # TypeScript check (tsc --noEmit) + production Vite bun
 Target produksi mengikuti [ADR-0004](docs/adr/0004-single-vps-local-storage-and-database-queued-webpush.md) (**Single Linux VPS**: Ubuntu + Nginx + Certbot HTTPS + PHP-FPM + PostgreSQL 17 + systemd database queue worker untuk VAPID Web Push).
 
 Template dasar VPS yang sudah tersedia di repo:
-- `deploy/nginx.conf` — Nginx server block (HTTPS, `client_max_body_size 35M`, cache header PWA & Vite)
+- `deploy/nginx.conf` — Nginx server block (HTTPS, `client_max_body_size 64M`, cache header PWA & Vite)
 - `deploy/mobilbagus-queue.service` — systemd unit untuk `php artisan queue:work database`
 - `deploy/backup.sh` — skrip backup harian `pg_dump` + arsip foto kendaraan
 

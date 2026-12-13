@@ -18,6 +18,7 @@ export function VehicleImage({
   }, [src]);
 
   if (!src || errored) {
+    const showDevError = import.meta.env.DEV && errored && Boolean(src);
     return (
       <div
         className={cn(
@@ -29,6 +30,11 @@ export function VehicleImage({
         <span className="mt-2 px-3 text-center text-[11px] font-medium tracking-wide text-zinc-400">
           MOBILBAGUS PADANG
         </span>
+        {showDevError && (
+          <span className="mt-1 max-w-[90%] truncate rounded bg-red-950/80 px-2 py-0.5 font-mono text-[10px] text-red-300">
+            Gagal muat foto: {src}
+          </span>
+        )}
       </div>
     );
   }
@@ -38,7 +44,12 @@ export function VehicleImage({
       src={src}
       alt={alt}
       loading="lazy"
-      onError={() => setErrored(true)}
+      onError={() => {
+        if (import.meta.env.DEV) {
+          console.warn('[VehicleImage] Gagal memuat gambar:', src);
+        }
+        setErrored(true);
+      }}
       className={cn('h-full w-full object-cover', className)}
     />
   );
