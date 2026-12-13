@@ -4,12 +4,16 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
-    laravel({
-      input: ['resources/css/app.css', 'resources/js/app.tsx'],
-      refresh: true,
-    }),
+    ...(mode === 'test'
+      ? []
+      : [
+          laravel({
+            input: ['resources/css/app.css', 'resources/js/app.tsx'],
+            refresh: true,
+          }),
+        ]),
     react(),
     tailwindcss(),
   ],
@@ -21,4 +25,4 @@ export default defineConfig({
   test: {
     include: ['resources/js/**/*.test.ts'],
   },
-});
+}));
