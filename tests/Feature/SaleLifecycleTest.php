@@ -644,4 +644,71 @@ class SaleLifecycleTest extends TestCase
         $this->assertStringNotContainsString('6281122334455', $csvContent);
         $this->assertStringNotContainsString('6281399887766', $csvContent);
     }
+
+    public function test_vehicle_without_purchase_cost_records_null_net_margin_instead_of_fake_profit(): void
+    {
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Honda',
+                'model' => 'Mobilio',
+                'variant' => 'E CVT',
+                'year' => 2019,
+                'transmission' => 'Matic',
+                'tax_status' => 'Hidup',
+                'plate_code' => 'BA 1234 XY',
+                'status' => VehicleStatus::ComingSoon->value,
+                'price_cash' => 205_000_000,
+                'purchase_cost' => '',
+                'reconditioning_cost' => 0,
+            ])
+            ->assertRedirect('/admin/inventory')
+            ->assertSessionHasNoErrors();
+
+        $vehicle = Vehicle::query()->latest('id')->firstOrFail();
+        $this->assertNull($vehicle->purchase_cost);
+
+        // Admin vehicle detail must preserve purchaseCost as null (not cast to 0).
+        $this->actingAs($this->owner)
+            ->get("/admin/inventory/{$vehicle->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('vehicle.purchaseCost', null)
+            );
+
+        // Mark SOLD: purchase_cost and net_margin must remain null (not fake 100% profit).
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Pak Rudi',
+                'buyer_phone' => '081277889900',
+                'deal_price' => 200_000_000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHasNoErrors();
+
+        $tx = SaleTransaction::active()->where('vehicle_id', $vehicle->id)->firstOrFail();
+        $this->assertNull($tx->purchase_cost);
+        $this->assertNull($tx->net_margin);
+
+        // Dashboard KPIs must count revenue (200M) without inflating net margin (0).
+        $this->actingAs($this->owner)
+            ->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('kpis.totalRevenue', 200_000_000)
+                ->where('kpis.totalPurchaseCost', 0)
+                ->where('kpis.totalNetMargin', 0)
+                ->where('transactions.0.purchaseCost', null)
+                ->where('transactions.0.netMargin', null)
+            );
+
+        // CSV export leaves HPP and Net Margin blank instead of 0 / 200000000.
+        $csv = $this->actingAs($this->owner)
+            ->get('/admin/transactions/export')
+            ->assertOk()
+            ->streamedContent();
+
+        $this->assertStringContainsString('200000000,,0,', $csv);
+    }
 }

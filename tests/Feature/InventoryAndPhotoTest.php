@@ -11,12 +11,14 @@ use App\Enums\TaxStatus;
 use App\Enums\TransmissionType;
 use App\Enums\UserRole;
 use App\Enums\VehicleStatus;
+use App\Http\Controllers\Admin\InventoryController;
 use App\Models\Lead;
 use App\Models\SaleTransaction;
 use App\Models\ShowroomSetting;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehiclePhoto;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -87,7 +89,7 @@ class InventoryAndPhotoTest extends TestCase
             'fuel_type' => FuelType::Bensin->value,
             'mileage_km' => 18_500,
             'color' => 'Putih Mutiara',
-            'plate_code' => 'BA',
+            'plate_code' => 'BA 1234 HV',
             'plate_region' => 'Padang',
             'tax_expiry' => '2027-06-15',
             'featured' => true,
@@ -120,7 +122,7 @@ class InventoryAndPhotoTest extends TestCase
         $this->assertSame(FuelType::Bensin, $vehicle->fuel_type);
         $this->assertSame(18_500, $vehicle->mileage_km);
         $this->assertSame('Putih Mutiara', $vehicle->color);
-        $this->assertSame('BA', $vehicle->plate_code);
+        $this->assertSame('BA 1234 HV', $vehicle->plate_code);
         $this->assertSame('Padang', $vehicle->plate_region);
         $this->assertSame('2027-06-15', $vehicle->tax_expiry?->format('Y-m-d'));
         $this->assertTrue($vehicle->featured);
@@ -181,6 +183,7 @@ class InventoryAndPhotoTest extends TestCase
             'transmission' => TransmissionType::Matic->value,
             'tax_status' => TaxStatus::Hidup->value,
             'status' => VehicleStatus::Ready->value,
+            'plate_code' => 'BA 2022 AV',
             'price_cash' => 225_000_000,
         ];
 
@@ -289,6 +292,7 @@ class InventoryAndPhotoTest extends TestCase
                 'transmission' => TransmissionType::Matic->value,
                 'tax_status' => TaxStatus::Hidup->value,
                 'status' => VehicleStatus::Booked->value,
+                'plate_code' => 'BA 2022 XP',
                 'price_cash' => 262_000_000,
                 'purchase_cost' => 235_000_000,
                 'reconditioning_cost' => 4_000_000,
@@ -404,6 +408,7 @@ class InventoryAndPhotoTest extends TestCase
                 'transmission' => TransmissionType::Matic->value,
                 'tax_status' => TaxStatus::Hidup->value,
                 'status' => VehicleStatus::Ready->value,
+                'plate_code' => 'BA 2020 JZ',
                 'price_cash' => 245_000_000,
                 'new_photos' => [
                     UploadedFile::fake()->image('jazz-front.jpg', 800, 600),
@@ -459,6 +464,7 @@ class InventoryAndPhotoTest extends TestCase
             'transmission' => TransmissionType::Matic->value,
             'tax_status' => TaxStatus::Hidup->value,
             'status' => VehicleStatus::Ready->value,
+            'plate_code' => 'BA 2024 ZN',
             'price_cash' => 485_000_000,
         ];
 
@@ -529,5 +535,340 @@ class InventoryAndPhotoTest extends TestCase
                 ->component('customer/VehicleDetailPage')
                 ->has('vehicle.photos', 8)
             );
+    }
+
+    public function test_create_does_not_fabricate_highlights_or_description_and_omits_default_showroom_photo(): void
+    {
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Suzuki',
+                'model' => 'Ertiga',
+                'year' => 2021,
+                'transmission' => TransmissionType::Manual->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA 4321 ER',
+                'price_cash' => 185_000_000,
+            ])
+            ->assertRedirect('/admin/inventory')
+            ->assertSessionHasNoErrors();
+
+        $vehicle = Vehicle::firstOrFail();
+
+        $this->assertSame([], $vehicle->highlights);
+        $this->assertSame('', $vehicle->description);
+        $this->assertSame('-', $vehicle->color);
+        $this->assertNull($vehicle->purchase_cost);
+
+        // No fallback showroom photo (/cars/IMG_8462.PNG) in admin or public DTOs.
+        $this->actingAs($this->owner)
+            ->get("/admin/inventory/{$vehicle->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('vehicle.photos', [])
+                ->where('vehicle.purchaseCost', null)
+            );
+
+        $this->get("/mobil/{$vehicle->slug}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('vehicle.photos', [])
+            );
+    }
+
+    public function test_ready_status_requires_at_least_one_photo_on_create_update_and_quick_status_change(): void
+    {
+        Storage::fake('public');
+
+        // 1. Create READY without photo must fail validation.
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Toyota',
+                'model' => 'Raize',
+                'year' => 2023,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::Ready->value,
+                'plate_code' => 'BA 7777 RZ',
+                'price_cash' => 235_000_000,
+            ])
+            ->assertSessionHasErrors('new_photos');
+
+        $this->assertDatabaseCount('vehicles', 0);
+
+        // 2. Create COMING_SOON without photo succeeds.
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Toyota',
+                'model' => 'Raize',
+                'year' => 2023,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA 7777 RZ',
+                'price_cash' => 235_000_000,
+            ])
+            ->assertRedirect('/admin/inventory')
+            ->assertSessionHasNoErrors();
+
+        $vehicle = Vehicle::firstOrFail();
+
+        // 3. Quick status change to READY without photo is rejected.
+        $this->actingAs($this->owner)
+            ->from('/admin/inventory')
+            ->patch("/admin/inventory/{$vehicle->id}/status", [
+                'status' => VehicleStatus::Ready->value,
+            ])
+            ->assertSessionHasErrors('status');
+
+        $this->assertSame(VehicleStatus::ComingSoon, $vehicle->fresh()->status);
+
+        // 4. Update to READY without photo is rejected.
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}", [
+                '_method' => 'PUT',
+                'brand' => 'Toyota',
+                'model' => 'Raize',
+                'year' => 2023,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::Ready->value,
+                'plate_code' => 'BA 7777 RZ',
+                'price_cash' => 235_000_000,
+                'sync_photos' => '1',
+            ])
+            ->assertSessionHasErrors('new_photos');
+
+        // 5. Update to READY with 1 uploaded photo succeeds.
+        $this->actingAs($this->owner)
+            ->from("/admin/inventory/{$vehicle->id}")
+            ->post("/admin/inventory/{$vehicle->id}", [
+                '_method' => 'PUT',
+                'brand' => 'Toyota',
+                'model' => 'Raize',
+                'year' => 2023,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::Ready->value,
+                'plate_code' => 'BA 7777 RZ',
+                'price_cash' => 235_000_000,
+                'sync_photos' => '1',
+                'new_photos' => [UploadedFile::fake()->image('raize-front.jpg', 800, 600)],
+            ])
+            ->assertRedirect("/admin/inventory/{$vehicle->id}")
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(VehicleStatus::Ready, $vehicle->fresh()->status);
+    }
+
+    public function test_qc_score_divides_across_all_mandatory_categories_and_rejects_unknown_keys(): void
+    {
+        // Unknown checklist key must be rejected by server whitelist.
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Honda',
+                'model' => 'Brio',
+                'year' => 2022,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA 1111 BR',
+                'price_cash' => 175_000_000,
+                'inspection_checklist' => [
+                    ['key' => 'customFakeKey', 'label' => 'Palsu', 'score' => 100, 'notes' => ''],
+                ],
+            ])
+            ->assertSessionHasErrors('inspection_checklist.0.key');
+
+        // Filling only 1 of 5 mandatory categories with 100 MUST produce 20/100, NOT 100/100.
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Honda',
+                'model' => 'Brio',
+                'year' => 2022,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA 1111 BR',
+                'price_cash' => 175_000_000,
+                'inspection_checklist' => [
+                    ['key' => 'eksterior', 'label' => 'Eksterior & Rangka', 'score' => 100, 'notes' => 'Mulus'],
+                ],
+            ])
+            ->assertRedirect('/admin/inventory')
+            ->assertSessionHasNoErrors();
+
+        $vehicle = Vehicle::firstOrFail();
+        $this->assertSame(20, $vehicle->inspection_score);
+        $this->assertCount(5, $vehicle->inspection_checklist);
+    }
+
+    public function test_role_policy_restricts_inventory_actions_and_non_financial_create_keeps_hpp_null(): void
+    {
+        $salesUser = User::factory()->create(['role' => UserRole::Sales, 'is_active' => true]);
+        $qcUser = User::factory()->create(['role' => UserRole::Qc, 'is_active' => true]);
+        $financeUser = User::factory()->create(['role' => UserRole::Finance, 'is_active' => true]);
+
+        // QC cannot create a new vehicle (403).
+        $this->actingAs($qcUser)
+            ->post('/admin/inventory', [
+                'brand' => 'Daihatsu',
+                'model' => 'Terios',
+                'year' => 2021,
+                'transmission' => TransmissionType::Manual->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA 9001 TR',
+                'price_cash' => 210_000_000,
+            ])
+            ->assertForbidden();
+
+        // Sales CAN create a vehicle, and purchase_cost stays NULL ("belum diisi"), NOT 0.
+        $this->actingAs($salesUser)
+            ->post('/admin/inventory', [
+                'brand' => 'Daihatsu',
+                'model' => 'Terios',
+                'year' => 2021,
+                'transmission' => TransmissionType::Manual->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA 9001 TR',
+                'price_cash' => 210_000_000,
+                'purchase_cost' => 150_000_000, // must be ignored for sales role
+            ])
+            ->assertRedirect('/admin/inventory')
+            ->assertSessionHasNoErrors();
+
+        $vehicle = Vehicle::firstOrFail();
+        $this->assertNull($vehicle->purchase_cost);
+
+        // Sales, QC, and Finance are all forbidden (403) from deleting a vehicle.
+        $this->actingAs($salesUser)->delete("/admin/inventory/{$vehicle->id}")->assertForbidden();
+        $this->actingAs($qcUser)->delete("/admin/inventory/{$vehicle->id}")->assertForbidden();
+        $this->actingAs($financeUser)->delete("/admin/inventory/{$vehicle->id}")->assertForbidden();
+
+        // QC cannot change status or mark SOLD (403).
+        $this->actingAs($qcUser)
+            ->patch("/admin/inventory/{$vehicle->id}/status", ['status' => VehicleStatus::Booked->value])
+            ->assertForbidden();
+
+        $this->actingAs($qcUser)
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Pak Budi',
+                'buyer_phone' => '081234567890',
+                'deal_price' => 205_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+            ->assertForbidden();
+
+        // Marking a vehicle with NULL HPP as SOLD keeps transaction purchase_cost & net_margin NULL (no inflated margin).
+        $this->actingAs($salesUser)
+            ->post("/admin/inventory/{$vehicle->id}/sold", [
+                'buyer_name' => 'Pak Budi',
+                'buyer_phone' => '081234567890',
+                'deal_price' => 205_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+            ->assertRedirect();
+
+        $tx = SaleTransaction::where('vehicle_id', $vehicle->id)->firstOrFail();
+        $this->assertNull($tx->purchase_cost);
+        $this->assertNull($tx->net_margin);
+
+        // Sales cannot revert SOLD (403), while Owner/Finance can.
+        $this->actingAs($salesUser)
+            ->post("/admin/inventory/{$vehicle->id}/revert-sold", ['void_reason' => 'Batal transaksi'])
+            ->assertForbidden();
+    }
+
+    public function test_complementary_validations_reject_incomplete_or_duplicate_plate_future_acquired_at_and_invalid_credit(): void
+    {
+        $existing = Vehicle::factory()->create([
+            'brand' => 'Toyota',
+            'model' => 'Avanza',
+            'year' => 2022,
+            'plate_code' => 'BA 5555 AA',
+            'status' => VehicleStatus::Ready,
+        ]);
+
+        // Incomplete plate ("BA") rejected.
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Toyota',
+                'model' => 'Calya',
+                'year' => 2022,
+                'transmission' => TransmissionType::Manual->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA',
+                'price_cash' => 145_000_000,
+            ])
+            ->assertSessionHasErrors('plate_code');
+
+        // Duplicate plate (even without spaces / lowercase) rejected.
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Toyota',
+                'model' => 'Avanza',
+                'year' => 2022,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'ba5555aa',
+                'price_cash' => 210_000_000,
+            ])
+            ->assertSessionHasErrors('plate_code');
+
+        // DP > price_cash, installment > price_cash, and future acquired_at all rejected.
+        $this->actingAs($this->owner)
+            ->post('/admin/inventory', [
+                'brand' => 'Honda',
+                'model' => 'Mobilio',
+                'year' => 2020,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA 6666 BB',
+                'price_cash' => 160_000_000,
+                'credit_min_dp' => 170_000_000,
+                'credit_installment' => 165_000_000,
+                'acquired_at' => now()->addDay()->toDateString(),
+            ])
+            ->assertSessionHasErrors(['credit_min_dp', 'credit_installment', 'acquired_at']);
+
+        // Updating the existing vehicle with its own plate is still allowed.
+        $this->actingAs($this->owner)
+            ->post("/admin/inventory/{$existing->id}", [
+                '_method' => 'PUT',
+                'brand' => 'Toyota',
+                'model' => 'Avanza',
+                'year' => 2022,
+                'transmission' => TransmissionType::Matic->value,
+                'tax_status' => TaxStatus::Hidup->value,
+                'status' => VehicleStatus::ComingSoon->value,
+                'plate_code' => 'BA 5555 AA',
+                'price_cash' => 215_000_000,
+            ])
+            ->assertSessionHasNoErrors();
+    }
+
+    public function test_unique_retry_recovers_from_concurrent_unique_constraint_violation(): void
+    {
+        $attempts = 0;
+
+        $result = InventoryController::runWithUniqueRetry(function () use (&$attempts): string {
+            $attempts++;
+            if ($attempts < 3) {
+                $pdoException = new \PDOException('duplicate key value violates unique constraint');
+                $pdoException->errorInfo = ['23505', 7, 'duplicate key'];
+                throw new QueryException('pgsql', 'insert into vehicles', [], $pdoException);
+            }
+
+            return 'ok';
+        });
+
+        $this->assertSame('ok', $result);
+        $this->assertSame(3, $attempts);
     }
 }

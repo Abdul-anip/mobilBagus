@@ -22,6 +22,36 @@ class Vehicle extends Model
     use HasFactory, SoftDeletes;
 
     /**
+     * Canonical mandatory QC inspection categories (whitelisted server-side).
+     *
+     * @var array<string, string>
+     */
+    public const INSPECTION_CATEGORIES = [
+        'eksterior' => 'Eksterior & Rangka',
+        'interior' => 'Interior & AC',
+        'mesin' => 'Mesin & Transmisi',
+        'kakiKaki' => 'Kaki-kaki & Pengereman',
+        'dokumen' => 'Dokumen BPKB & STNK',
+    ];
+
+    /**
+     * Complete Indonesian vehicle license plate format (e.g. "BA 1234 XY", "B 1234 ABC").
+     */
+    public const PLATE_REGEX = '/^[A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{1,3}$/';
+
+    public static function normalizePlateCode(?string $plate): string
+    {
+        $cleaned = strtoupper(trim((string) preg_replace('/\s+/', ' ', (string) $plate)));
+        $compact = str_replace(' ', '', $cleaned);
+
+        if (preg_match('/^([A-Z]{1,2})(\d{1,4})([A-Z]{1,3})$/', $compact, $matches) === 1) {
+            return "{$matches[1]} {$matches[2]} {$matches[3]}";
+        }
+
+        return $cleaned;
+    }
+
+    /**
      * @var list<string>
      */
     protected $fillable = [
@@ -70,7 +100,7 @@ class Vehicle extends Model
         'plate_code' => 'BA',
         'plate_region' => 'Padang',
         'tax_status' => TaxStatus::Hidup->value,
-        'purchase_cost' => 0,
+        'purchase_cost' => null,
         'reconditioning_cost' => 0,
         'status' => VehicleStatus::Ready->value,
         'click_count' => 0,

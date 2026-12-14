@@ -17,11 +17,15 @@ use App\Http\Requests\UpdateVehicleRequest;
 use App\Models\Lead;
 use App\Models\User;
 use App\Models\Vehicle;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -97,22 +101,12 @@ class InventoryController extends Controller
         [$checklist, $inspectionScore] = self::normalizeChecklist($validated['inspection_checklist'] ?? []);
 
         $highlights = array_values($validated['highlights'] ?? []);
-        if ($highlights === []) {
-            $highlights = $inspectionScore > 0
-                ? ['Kondisi Tercek Showroom', 'Dokumen Lengkap']
-                : ['Unit Baru Masuk Showroom', 'Dokumen Lengkap'];
-        }
-
         $description = trim((string) ($validated['description'] ?? ''));
-        if ($description === '') {
-            $variantPart = $variant !== '' ? " {$variant}" : '';
-            $description = "{$brand} {$model}{$variantPart} ({$year}) · {$validated['transmission']} · Pajak {$validated['tax_status']}.";
-        }
 
         $newFiles = $request->file('new_photos', []);
         $primaryKey = $validated['primary_photo_key'] ?? null;
 
-        DB::transaction(function () use (
+        self::runWithUniqueRetry(function () use (
             $viewer,
             $validated,
             $brand,
@@ -127,46 +121,68 @@ class InventoryController extends Controller
             $primaryKey,
             $syncPhotos,
         ): void {
-            $vehicle = Vehicle::create([
-                'code' => self::generateUniqueCode(),
-                'slug' => self::generateUniqueSlug($brand, $model, $year),
-                'brand' => $brand,
-                'model' => $model,
-                'variant' => $variant,
-                'year' => $year,
-                'transmission' => $validated['transmission'],
-                'fuel_type' => $validated['fuel_type'] ?? FuelType::Bensin->value,
-                'body_type' => $validated['body_type'] ?? BodyType::Mpv->value,
-                'mileage_km' => (int) ($validated['mileage_km'] ?? 0),
-                'color' => filled($validated['color'] ?? null) ? trim((string) $validated['color']) : 'Putih',
-                'plate_code' => filled($validated['plate_code'] ?? null) ? strtoupper(trim((string) $validated['plate_code'])) : 'BA',
-                'plate_region' => filled($validated['plate_region'] ?? null) ? trim((string) $validated['plate_region']) : 'Padang',
-                'tax_status' => $validated['tax_status'],
-                'tax_expiry' => $validated['tax_expiry'] ?? null,
-                'price_cash' => (int) $validated['price_cash'],
-                'purchase_cost' => $viewer->canViewFinancialCosts() ? (int) ($validated['purchase_cost'] ?? 0) : 0,
-                'reconditioning_cost' => $viewer->canViewFinancialCosts() ? (int) ($validated['reconditioning_cost'] ?? 0) : 0,
-                'credit_min_dp' => isset($validated['credit_min_dp']) ? (int) $validated['credit_min_dp'] : null,
-                'credit_installment' => isset($validated['credit_installment']) ? (int) $validated['credit_installment'] : null,
-                'credit_tenor' => isset($validated['credit_tenor']) ? (int) $validated['credit_tenor'] : null,
-                'credit_insurance' => $validated['credit_insurance'] ?? null,
-                'status' => $validated['status'],
-                'acquired_at' => $validated['acquired_at'] ?? now()->toDateString(),
-                'inspection_score' => $inspectionScore,
-                'inspection_checklist' => $checklist,
-                'highlights' => $highlights,
-                'description' => $description,
-                'featured' => (bool) ($validated['featured'] ?? false),
-            ]);
+            DB::transaction(function () use (
+                $viewer,
+                $validated,
+                $brand,
+                $model,
+                $variant,
+                $year,
+                $checklist,
+                $inspectionScore,
+                $highlights,
+                $description,
+                $newFiles,
+                $primaryKey,
+                $syncPhotos,
+            ): void {
+                $vehicle = Vehicle::create([
+                    'code' => self::generateUniqueCode(),
+                    'slug' => self::generateUniqueSlug($brand, $model, $year),
+                    'brand' => $brand,
+                    'model' => $model,
+                    'variant' => $variant,
+                    'year' => $year,
+                    'transmission' => $validated['transmission'],
+                    'fuel_type' => $validated['fuel_type'] ?? FuelType::Bensin->value,
+                    'body_type' => $validated['body_type'] ?? BodyType::Mpv->value,
+                    'mileage_km' => (int) ($validated['mileage_km'] ?? 0),
+                    'color' => filled($validated['color'] ?? null) ? trim((string) $validated['color']) : '-',
+                    'plate_code' => Vehicle::normalizePlateCode((string) $validated['plate_code']),
+                    'plate_region' => filled($validated['plate_region'] ?? null) ? trim((string) $validated['plate_region']) : '',
+                    'tax_status' => $validated['tax_status'],
+                    'tax_expiry' => $validated['tax_expiry'] ?? null,
+                    'price_cash' => (int) $validated['price_cash'],
+                    'purchase_cost' => $viewer->canViewFinancialCosts() && array_key_exists('purchase_cost', $validated) && $validated['purchase_cost'] !== null
+                        ? (int) $validated['purchase_cost']
+                        : null,
+                    'reconditioning_cost' => $viewer->canViewFinancialCosts() ? (int) ($validated['reconditioning_cost'] ?? 0) : 0,
+                    'credit_min_dp' => isset($validated['credit_min_dp']) ? (int) $validated['credit_min_dp'] : null,
+                    'credit_installment' => isset($validated['credit_installment']) ? (int) $validated['credit_installment'] : null,
+                    'credit_tenor' => isset($validated['credit_tenor']) ? (int) $validated['credit_tenor'] : null,
+                    'credit_insurance' => $validated['credit_insurance'] ?? null,
+                    'status' => $validated['status'],
+                    'acquired_at' => $validated['acquired_at'] ?? now()->toDateString(),
+                    'inspection_score' => $inspectionScore,
+                    'inspection_checklist' => $checklist,
+                    'highlights' => $highlights,
+                    'description' => $description,
+                    'featured' => (bool) ($validated['featured'] ?? false),
+                ]);
 
-            if (is_array($newFiles) && $newFiles !== []) {
-                $syncPhotos->execute($vehicle, [], $newFiles, $primaryKey);
-            }
+                if (is_array($newFiles) && $newFiles !== []) {
+                    $syncPhotos->execute($vehicle, [], $newFiles, $primaryKey);
+                }
+            });
         });
 
-        $message = $inspectionScore > 0
-            ? "Unit ditambahkan (Skor Kondisi {$inspectionScore}/100) & langsung tayang!"
-            : 'Unit baru berhasil ditambahkan & langsung tayang!';
+        $isReady = $validated['status'] === VehicleStatus::Ready->value;
+        $statusLabel = str_replace('_', ' ', (string) $validated['status']);
+        $message = $isReady
+            ? ($inspectionScore > 0
+                ? "Unit ditambahkan (Skor Kondisi {$inspectionScore}/100) & langsung tayang!"
+                : 'Unit baru berhasil ditambahkan & langsung tayang!')
+            : "Unit baru berhasil ditambahkan dengan status {$statusLabel}.";
 
         return redirect()
             ->route('admin.inventory.index')
@@ -214,7 +230,9 @@ class InventoryController extends Controller
 
         if ($viewer->canViewFinancialCosts()) {
             if (array_key_exists('purchase_cost', $validated)) {
-                $attributes['purchase_cost'] = (int) ($validated['purchase_cost'] ?? 0);
+                $attributes['purchase_cost'] = $validated['purchase_cost'] !== null
+                    ? (int) $validated['purchase_cost']
+                    : null;
             }
             if (array_key_exists('reconditioning_cost', $validated)) {
                 $attributes['reconditioning_cost'] = (int) ($validated['reconditioning_cost'] ?? 0);
@@ -234,7 +252,7 @@ class InventoryController extends Controller
             $attributes['color'] = trim((string) $validated['color']);
         }
         if (filled($validated['plate_code'] ?? null)) {
-            $attributes['plate_code'] = strtoupper(trim((string) $validated['plate_code']));
+            $attributes['plate_code'] = Vehicle::normalizePlateCode((string) $validated['plate_code']);
         }
         if (filled($validated['plate_region'] ?? null)) {
             $attributes['plate_region'] = trim((string) $validated['plate_region']);
@@ -293,6 +311,8 @@ class InventoryController extends Controller
 
     public function updateStatus(Request $request, Vehicle $vehicle): RedirectResponse
     {
+        Gate::authorize('updateStatus', $vehicle);
+
         if ($vehicle->status === VehicleStatus::Sold) {
             return back()->with(
                 'error',
@@ -312,6 +332,12 @@ class InventoryController extends Controller
         ], [
             'status.in' => 'Status cepat hanya boleh READY, COMING SOON, atau BOOKED.',
         ]);
+
+        if ($validated['status'] === VehicleStatus::Ready->value && ! $vehicle->photos()->exists()) {
+            throw ValidationException::withMessages([
+                'status' => 'Unit belum memiliki foto. Unggah minimal 1 foto sebelum mengubah status ke READY.',
+            ]);
+        }
 
         $vehicle->update(['status' => $validated['status']]);
 
@@ -351,6 +377,8 @@ class InventoryController extends Controller
 
     public function destroy(Vehicle $vehicle): RedirectResponse
     {
+        Gate::authorize('delete', $vehicle);
+
         if ($vehicle->status === VehicleStatus::Sold) {
             return back()->with(
                 'error',
@@ -367,34 +395,83 @@ class InventoryController extends Controller
     }
 
     /**
+     * Normalize QC checklist against canonical server-whitelisted categories and compute
+     * an honest score divided across ALL mandatory categories (never only filled ones).
+     *
      * @param  array<int, array<string, mixed>>  $rawChecklist
      * @return array{0: array<int, array<string, mixed>>, 1: int}
      */
-    private static function normalizeChecklist(array $rawChecklist): array
+    public static function normalizeChecklist(array $rawChecklist): array
     {
-        $normalized = [];
-        $scored = [];
+        if ($rawChecklist === []) {
+            return [[], 0];
+        }
 
+        $submittedByKey = [];
         foreach ($rawChecklist as $item) {
-            $score = max(0, min(100, (int) ($item['score'] ?? 0)));
-            if ($score > 0) {
-                $scored[] = $score;
+            $key = (string) ($item['key'] ?? '');
+            if (array_key_exists($key, Vehicle::INSPECTION_CATEGORIES)) {
+                $submittedByKey[$key] = $item;
             }
+        }
+
+        $normalized = [];
+        $totalScore = 0;
+        $checkedCount = 0;
+        $totalCategories = count(Vehicle::INSPECTION_CATEGORIES);
+
+        foreach (Vehicle::INSPECTION_CATEGORIES as $key => $canonicalLabel) {
+            $item = $submittedByKey[$key] ?? null;
+            $score = $item !== null ? max(0, min(100, (int) ($item['score'] ?? 0))) : 0;
+            if ($score > 0) {
+                $checkedCount++;
+            }
+            $totalScore += $score;
 
             $normalized[] = [
-                'key' => (string) ($item['key'] ?? ''),
-                'label' => (string) ($item['label'] ?? ''),
+                'key' => $key,
+                'label' => $canonicalLabel,
                 'score' => $score,
                 'status' => $score >= 85 ? 'Lulus' : 'Perlu Perhatian',
-                'notes' => trim((string) ($item['notes'] ?? '')),
+                'notes' => $item !== null ? trim((string) ($item['notes'] ?? '')) : '',
             ];
         }
 
-        $average = $scored !== []
-            ? (int) round(array_sum($scored) / count($scored))
+        $average = $checkedCount > 0
+            ? (int) round($totalScore / $totalCategories)
             : 0;
 
         return [$normalized, $average];
+    }
+
+    /**
+     * Retry vehicle creation when concurrent requests hit a unique constraint on code or slug.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public static function runWithUniqueRetry(callable $callback, int $maxAttempts = 5): mixed
+    {
+        $attempt = 0;
+
+        while (true) {
+            $attempt++;
+
+            try {
+                return $callback();
+            } catch (UniqueConstraintViolationException $e) {
+                if ($attempt >= $maxAttempts) {
+                    throw $e;
+                }
+            } catch (QueryException $e) {
+                $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
+                if ($sqlState !== '23505' || $attempt >= $maxAttempts) {
+                    throw $e;
+                }
+            }
+        }
     }
 
     private static function generateUniqueCode(): string

@@ -129,12 +129,12 @@ class CatalogController extends Controller
             $description = "Harga Cash {$price} · {$transmission} · {$km}{$scorePart} — {$settings->brand_name} Padang.";
         }
 
-        $firstPhoto = $vehicleData['photos'][0] ?? '/cars/IMG_8462.PNG';
+        $firstPhoto = $vehicleData['photos'][0] ?? null;
 
         return [
             'title' => $title,
             'description' => $description,
-            'image' => url((string) $firstPhoto),
+            'image' => $firstPhoto !== null ? url((string) $firstPhoto) : '',
             'url' => $request->fullUrl(),
         ];
     }

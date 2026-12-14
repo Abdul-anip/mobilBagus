@@ -42,7 +42,7 @@ class VehicleFactory extends Factory
             'body_type' => BodyType::Suv,
             'mileage_km' => fake()->numberBetween(15_000, 95_000),
             'color' => 'Putih',
-            'plate_code' => 'BA',
+            'plate_code' => 'BA '.fake()->unique()->numerify('####').' '.strtoupper(fake()->lexify('??')),
             'plate_region' => 'Padang',
             'tax_status' => TaxStatus::Hidup,
             'tax_expiry' => now()->addMonths(8)->toDateString(),

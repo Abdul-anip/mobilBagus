@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\PaymentMethod;
+use App\Models\Vehicle;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -10,7 +11,10 @@ class MarkVehicleSoldRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null;
+        $vehicle = $this->route('vehicle');
+
+        return $vehicle instanceof Vehicle
+            && ($this->user()?->can('markSold', $vehicle) ?? false);
     }
 
     protected function prepareForValidation(): void

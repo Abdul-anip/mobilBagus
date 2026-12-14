@@ -25,10 +25,6 @@ class PublicVehicleData
             ->values()
             ->all();
 
-        if ($photos === []) {
-            $photos = ['/cars/IMG_8462.PNG'];
-        }
-
         return [
             'id' => (string) $vehicle->id,
             'slug' => $vehicle->slug,

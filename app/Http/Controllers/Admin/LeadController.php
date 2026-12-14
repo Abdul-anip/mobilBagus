@@ -44,7 +44,7 @@ class LeadController extends Controller
                 $vehicle = $lead->vehicle;
                 $coverPhoto = $vehicle?->photos->first()
                     ? AdminVehicleData::resolvePhotoUrl($vehicle->photos->first()->path)
-                    : '/cars/IMG_8462.PNG';
+                    : null;
 
                 return [
                     'id' => (string) $lead->id,
@@ -87,7 +87,7 @@ class LeadController extends Controller
                     'slug' => $vehicle->slug,
                     'photo' => $firstPhoto
                         ? AdminVehicleData::resolvePhotoUrl($firstPhoto->path)
-                        : '/cars/IMG_8462.PNG',
+                        : null,
                     'status' => $vehicle->status?->value ?? (string) $vehicle->status,
                     'priceCash' => (int) $vehicle->price_cash,
                 ];

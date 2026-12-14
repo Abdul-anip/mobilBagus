@@ -39,9 +39,11 @@ class MarkVehicleSoldAction
                 ? trim((string) $data['buyer_phone'])
                 : null;
             $dealPrice = (int) $data['deal_price'];
-            $purchaseCost = (int) $locked->purchase_cost;
+            $purchaseCost = $locked->purchase_cost !== null ? (int) $locked->purchase_cost : null;
             $reconditioningCost = (int) $locked->reconditioning_cost;
-            $netMargin = $dealPrice - $purchaseCost - $reconditioningCost;
+            $netMargin = $purchaseCost !== null
+                ? $dealPrice - $purchaseCost - $reconditioningCost
+                : null;
             $daysToSell = $locked->acquired_at !== null
                 ? max(1, (int) $locked->acquired_at->diffInDays($soldAt))
                 : 1;

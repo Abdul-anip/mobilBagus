@@ -41,10 +41,6 @@ class AdminVehicleData
             $photoItems,
         );
 
-        if ($photos === []) {
-            $photos = ['/cars/IMG_8462.PNG'];
-        }
-
         $activeTransaction = $vehicle->activeTransaction;
 
         return [
@@ -56,7 +52,9 @@ class AdminVehicleData
             'variant' => $vehicle->variant ?? '',
             'year' => (int) $vehicle->year,
             'priceCash' => (int) $vehicle->price_cash,
-            'purchaseCost' => $canViewFinancials ? (int) $vehicle->purchase_cost : null,
+            'purchaseCost' => $canViewFinancials && $vehicle->purchase_cost !== null
+                ? (int) $vehicle->purchase_cost
+                : null,
             'reconditioningCost' => $canViewFinancials ? (int) $vehicle->reconditioning_cost : null,
             'creditMinDp' => $vehicle->credit_min_dp,
             'creditInstallment' => $vehicle->credit_installment,
@@ -110,9 +108,13 @@ class AdminVehicleData
             'buyerName' => $transaction->buyer_name,
             'buyerPhone' => $transaction->buyer_phone,
             'dealPrice' => (int) $transaction->deal_price,
-            'purchaseCost' => $canViewFinancials ? (int) $transaction->purchase_cost : null,
+            'purchaseCost' => $canViewFinancials && $transaction->purchase_cost !== null
+                ? (int) $transaction->purchase_cost
+                : null,
             'reconditioningCost' => $canViewFinancials ? (int) $transaction->reconditioning_cost : null,
-            'netMargin' => $canViewFinancials ? (int) $transaction->net_margin : null,
+            'netMargin' => $canViewFinancials && $transaction->net_margin !== null
+                ? (int) $transaction->net_margin
+                : null,
             'paymentMethod' => $transaction->payment_method?->value ?? (string) $transaction->payment_method,
             'leasingPartner' => $transaction->leasing_partner,
             'soldAt' => $transaction->sold_at?->toIso8601String() ?? '',

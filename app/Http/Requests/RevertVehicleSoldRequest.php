@@ -2,13 +2,17 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Vehicle;
 use Illuminate\Foundation\Http\FormRequest;
 
 class RevertVehicleSoldRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null;
+        $vehicle = $this->route('vehicle');
+
+        return $vehicle instanceof Vehicle
+            && ($this->user()?->can('revertSold', $vehicle) ?? false);
     }
 
     /**

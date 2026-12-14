@@ -2,4 +2,15 @@
 
 namespace App\Http\Requests;
 
-class UpdateVehicleRequest extends StoreVehicleRequest {}
+use App\Models\Vehicle;
+
+class UpdateVehicleRequest extends StoreVehicleRequest
+{
+    public function authorize(): bool
+    {
+        $vehicle = $this->route('vehicle');
+
+        return $vehicle instanceof Vehicle
+            && ($this->user()?->can('update', $vehicle) ?? false);
+    }
+}

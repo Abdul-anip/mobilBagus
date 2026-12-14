@@ -46,7 +46,9 @@ class UpdateTransactionAction
                     : null;
             }
 
-            $locked->net_margin = $dealPrice - (int) $locked->purchase_cost - (int) $locked->reconditioning_cost;
+            $locked->net_margin = $locked->purchase_cost !== null
+                ? $dealPrice - (int) $locked->purchase_cost - (int) $locked->reconditioning_cost
+                : null;
             $locked->save();
 
             return $locked->refresh();

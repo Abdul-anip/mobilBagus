@@ -366,7 +366,7 @@ class PublicCatalogPrivacyTest extends TestCase
                 ->component('customer/VehicleDetailPage')
                 ->where('vehicle.taxExpiry', null)
                 ->where('vehicle.highlights', [])
-                ->where('vehicle.photos', ['/cars/IMG_8462.PNG'])
+                ->where('vehicle.photos', [])
             );
     }
 
@@ -386,6 +386,7 @@ class PublicCatalogPrivacyTest extends TestCase
                 'transmission' => 'Matic',
                 'tax_status' => 'Hidup',
                 'status' => VehicleStatus::Ready->value,
+                'plate_code' => 'BA 1998 CR',
                 'price_cash' => 420_000_000,
                 'purchase_cost' => 385_000_000,
                 'reconditioning_cost' => 3_500_000,

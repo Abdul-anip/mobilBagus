@@ -87,9 +87,9 @@ class DashboardController extends Controller
                 'buyerName' => $tx->buyer_name,
                 'buyerPhone' => $tx->buyer_phone,
                 'dealPrice' => (int) $tx->deal_price,
-                'purchaseCost' => $canViewFinancialCosts ? (int) $tx->purchase_cost : null,
+                'purchaseCost' => $canViewFinancialCosts && $tx->purchase_cost !== null ? (int) $tx->purchase_cost : null,
                 'reconditioningCost' => $canViewFinancialCosts ? (int) $tx->reconditioning_cost : null,
-                'netMargin' => $canViewFinancialCosts ? (int) $tx->net_margin : null,
+                'netMargin' => $canViewFinancialCosts && $tx->net_margin !== null ? (int) $tx->net_margin : null,
                 'paymentMethod' => $tx->payment_method instanceof PaymentMethod
                     ? $tx->payment_method->value
                     : (string) $tx->payment_method,
@@ -164,9 +164,9 @@ class DashboardController extends Controller
                 ];
 
                 if ($canViewFinancialCosts) {
-                    $baseRow[] = (int) $tx->purchase_cost;
+                    $baseRow[] = $tx->purchase_cost !== null ? (int) $tx->purchase_cost : '';
                     $baseRow[] = (int) $tx->reconditioning_cost;
-                    $baseRow[] = (int) $tx->net_margin;
+                    $baseRow[] = $tx->net_margin !== null ? (int) $tx->net_margin : '';
                 }
 
                 fputcsv($out, $baseRow);
