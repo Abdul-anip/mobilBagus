@@ -47,6 +47,7 @@ Thumbs.db
 # Agent & SDD scratch
 .superpowers/
 .ecc/
+graphify-out/
 
 # Local raw showroom assets & scratch
 katalog/
