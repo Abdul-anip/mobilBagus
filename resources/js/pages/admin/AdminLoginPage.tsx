@@ -145,7 +145,7 @@ export default function AdminLoginPage() {
                     required
                     value={data.password}
                     onChange={(e) => setData('password', e.target.value)}
-                    placeholder="Masukkan kata sandi"
+                    placeholder="Masukkan kata sandi…"
                     aria-invalid={errors.password ? 'true' : undefined}
                     aria-describedby={errors.password ? 'password-error' : undefined}
                     className="pl-9 pr-10"
@@ -171,7 +171,7 @@ export default function AdminLoginPage() {
               </div>
 
               <Button type="submit" size="lg" disabled={processing} className="mt-2 w-full">
-                {processing ? 'Memverifikasi...' : 'Masuk ke Panel Admin'}
+                {processing ? 'Memverifikasi…' : 'Masuk ke Panel Admin'}
               </Button>
             </form>
 

@@ -263,7 +263,7 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                       aria-label={`Pindah tahap ${lead.customerName}`}
                       value={lead.stage}
                       onChange={(e) => handleStageChange(lead.id, e.target.value as LeadStage)}
-                      className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 text-[11px] font-semibold text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/20 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 cursor-pointer"
+                      className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2 pr-7 text-[11px] font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/20 dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 cursor-pointer"
                     >
                       {STAGES.map((s) => (
                         <option key={s} value={s}>
@@ -343,7 +343,7 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                             aria-label={`Pindah tahap ${lead.customerName}`}
                             value={lead.stage}
                             onChange={(e) => handleStageChange(lead.id, e.target.value as LeadStage)}
-                            className="mt-1 h-8 w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2 text-[11px] font-medium dark:border-zinc-700 dark:bg-zinc-800 cursor-pointer"
+                            className="mt-1 h-8 w-full rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2.5 pr-7 text-[11px] font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 cursor-pointer"
                           >
                             {STAGES.map((s) => (
                               <option key={s} value={s}>
@@ -397,7 +397,7 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                             aria-label={`Pindah tahap ${l.customerName}`}
                             value={l.stage}
                             onChange={(e) => handleStageChange(l.id, e.target.value as LeadStage)}
-                            className="h-8 rounded-lg border border-zinc-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900 cursor-pointer"
+                            className="h-8 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2.5 pr-7 text-xs font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 cursor-pointer"
                           >
                             {STAGES.map((s) => (
                               <option key={s} value={s}>
@@ -424,6 +424,7 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                   required
                   value={addForm.data.customer_name}
                   onChange={(e) => addForm.setData('customer_name', e.target.value)}
+                  placeholder="Budi Santoso"
                 />
                 {addForm.errors.customer_name && (
                   <p className="mt-1 text-[11px] text-red-600">{addForm.errors.customer_name}</p>
@@ -433,9 +434,10 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                 <label className="mb-1 block text-xs font-medium">No. WhatsApp *</label>
                 <Input
                   required
+                  type="tel"
                   value={addForm.data.phone}
                   onChange={(e) => addForm.setData('phone', e.target.value)}
-                  placeholder="0812xxxx"
+                  placeholder="0812-xxxx-xxxx"
                 />
                 {addForm.errors.phone && (
                   <p className="mt-1 text-[11px] text-red-600">{addForm.errors.phone}</p>
@@ -481,6 +483,7 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                 rows={3}
                 value={addForm.data.notes}
                 onChange={(e) => addForm.setData('notes', e.target.value)}
+                placeholder="Tulis kebutuhan atau ringkasan percakapan pelanggan…"
               />
               {addForm.errors.notes && (
                 <p className="mt-1 text-[11px] text-red-600">{addForm.errors.notes}</p>
@@ -579,6 +582,7 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                   rows={3}
                   value={detailNotes}
                   onChange={(e) => setDetailNotes(e.target.value)}
+                  placeholder="Tulis catatan tindak lanjut pelanggan…"
                 />
               </div>
 

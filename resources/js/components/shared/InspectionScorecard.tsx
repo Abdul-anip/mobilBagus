@@ -12,6 +12,7 @@ export function InspectionScorecard({
 }) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const scoredItems = checklist.filter((item) => item.score > 0);
+  const totalCategories = Math.max(checklist.length, 5);
   if (score <= 0 || scoredItems.length === 0) return null;
 
   return (
@@ -26,8 +27,8 @@ export function InspectionScorecard({
             <h3 className="font-display text-sm sm:text-base font-bold leading-snug text-zinc-900 dark:text-white">
               Inspeksi Transparan 150 Titik
             </h3>
-            <p className="mt-0.5 text-[11px] sm:text-xs leading-snug text-zinc-500 dark:text-zinc-400">
-              Bebas banjir, bebas tabrak, & dokumen asli
+            <p className="mt-0.5 text-[11px] sm:text-xs leading-snug text-zinc-500 dark:text-zinc-400 tabular-nums">
+              {scoredItems.length}/{totalCategories} kategori dicek · Bebas banjir, bebas tabrak, & dokumen asli
             </p>
           </div>
         </div>

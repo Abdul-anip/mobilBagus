@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   canViewFinancialCosts,
   daysUntil,
@@ -48,6 +49,8 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
   const { props } = usePage<InertiaSharedProps>();
   const role = props.auth.user?.role ?? 'sales';
   const showFinancials = canViewFinancialCosts(role);
+  const canCreateVehicle = role === 'owner' || role === 'finance' || role === 'sales';
+  const canManageStatus = role === 'owner' || role === 'finance' || role === 'sales';
 
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [statusFilter, setStatusFilter] = useState<'ALL' | VehicleStatus>('ALL');
@@ -90,7 +93,15 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
     router.patch(
       `/admin/inventory/${v.id}/status`,
       { status: next },
-      { preserveScroll: true },
+      {
+        preserveScroll: true,
+        onError: (errors) => {
+          const firstError = Object.values(errors)[0];
+          if (firstError) {
+            toast.error(firstError);
+          }
+        },
+      },
     );
   }, []);
 
@@ -131,12 +142,19 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
               header: 'HPP / Est. Margin',
               cell: (info) => {
                 const v = info.row.original;
-                const purchaseCost = v.purchaseCost ?? 0;
+                if (v.purchaseCost === null) {
+                  return (
+                    <div className="text-[11px]">
+                      <p className="font-medium text-amber-600 dark:text-amber-400">HPP belum diisi</p>
+                      <p className="text-zinc-400">Margin: —</p>
+                    </div>
+                  );
+                }
                 const reconCost = v.reconditioningCost ?? 0;
-                const estMargin = v.priceCash - purchaseCost - reconCost;
+                const estMargin = v.priceCash - v.purchaseCost - reconCost;
                 return (
                   <div className="text-[11px] tabular-nums">
-                    <p className="text-zinc-500">HPP: {formatRupiah(purchaseCost)}</p>
+                    <p className="text-zinc-500">HPP: {formatRupiah(v.purchaseCost)}</p>
                     <p className={estMargin >= 0 ? 'font-semibold text-[#16A34A]' : 'font-semibold text-[#DC2626]'}>
                       Margin: {formatRupiah(estMargin)}
                     </p>
@@ -167,8 +185,8 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
         header: 'Status & Aksi Cepat',
         cell: (info) => {
           const v = info.row.original;
-          if (v.status === 'SOLD') {
-            return <StatusBadge status="SOLD" />;
+          if (v.status === 'SOLD' || !canManageStatus) {
+            return <StatusBadge status={v.status} />;
           }
           return (
             <div className="flex items-center gap-1.5">
@@ -176,12 +194,12 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                 aria-label={`Ubah status ${v.model}`}
                 value={v.status}
                 onChange={(e) => handleQuickStatusChange(v, e.target.value as VehicleStatus)}
-                className="h-8 rounded-lg border border-zinc-200 bg-white px-2 text-xs font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 cursor-pointer"
+                className="h-8 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2.5 pr-7 text-xs font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron transition-[border-color,background-color] hover:border-zinc-400 focus:border-[#0D0D0F] focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 dark:focus:bg-zinc-900 cursor-pointer"
               >
-                <option value="READY">READY</option>
-                <option value="COMING_SOON">COMING SOON</option>
-                <option value="BOOKED">BOOKED</option>
-                <option value="SOLD">Tandai SOLD →</option>
+                <option value="READY">Ready</option>
+                <option value="COMING_SOON">Coming Soon</option>
+                <option value="BOOKED">Booked</option>
+                <option value="SOLD">Tandai Sold →</option>
               </select>
             </div>
           );
@@ -212,7 +230,7 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
         },
       }),
     ],
-    [showFinancials, handleQuickStatusChange],
+    [showFinancials, canManageStatus, handleQuickStatusChange],
   );
 
   const table = useReactTable({
@@ -261,9 +279,11 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                 <LayoutGrid className="h-4 w-4" />
               </button>
             </div>
-            <Button onClick={openAddModal}>
-              <Plus className="h-4 w-4" /> Tambah Unit
-            </Button>
+            {canCreateVehicle && (
+              <Button onClick={openAddModal}>
+                <Plus className="h-4 w-4" /> Tambah Unit
+              </Button>
+            )}
           </div>
         </div>
 
@@ -392,15 +412,21 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                         <p className="mt-1 font-display text-sm font-extrabold text-zinc-900 tabular-nums dark:text-white">
                           {formatCompactRupiah(v.priceCash)}
                         </p>
-                        {showFinancials && v.purchaseCost !== null && (
-                          <p
-                            className={`text-[10px] font-semibold tabular-nums ${
-                              estMargin >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
-                            }`}
-                          >
-                            Margin {estMargin >= 0 ? '+' : ''}
-                            {formatCompactRupiah(estMargin)}
-                          </p>
+                        {showFinancials && (
+                          v.purchaseCost !== null ? (
+                            <p
+                              className={`text-[10px] font-semibold tabular-nums ${
+                                estMargin >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                              }`}
+                            >
+                              Margin {estMargin >= 0 ? '+' : ''}
+                              {formatCompactRupiah(estMargin)}
+                            </p>
+                          ) : (
+                            <p className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                              HPP belum diisi
+                            </p>
+                          )
                         )}
 
                         <p className="mt-1 truncate text-[10px] text-zinc-500 tabular-nums dark:text-zinc-400">
@@ -424,17 +450,23 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                         </div>
                       ) : (
                         <div className="flex items-center gap-1.5 border-t border-zinc-100 pt-2 dark:border-zinc-800">
-                          <select
-                            aria-label={`Ubah status ${v.model}`}
-                            value={v.status}
-                            onChange={(e) => handleQuickStatusChange(v, e.target.value as VehicleStatus)}
-                            className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-1.5 text-[11px] font-semibold text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 cursor-pointer"
-                          >
-                            <option value="READY">READY</option>
-                            <option value="COMING_SOON">COMING</option>
-                            <option value="BOOKED">BOOKED</option>
-                            <option value="SOLD">SOLD →</option>
-                          </select>
+                          {canManageStatus ? (
+                            <select
+                              aria-label={`Ubah status ${v.model}`}
+                              value={v.status}
+                              onChange={(e) => handleQuickStatusChange(v, e.target.value as VehicleStatus)}
+                              className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2 pr-7 text-[11px] font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/20 dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 cursor-pointer"
+                            >
+                              <option value="READY">Ready</option>
+                              <option value="COMING_SOON">Coming</option>
+                              <option value="BOOKED">Booked</option>
+                              <option value="SOLD">Sold →</option>
+                            </select>
+                          ) : (
+                            <span className="min-w-0 flex-1 truncate text-[10px] font-medium text-zinc-500">
+                              {v.status.replace('_', ' ')}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditModal(v)}
@@ -527,8 +559,8 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                             )}
                           </div>
 
-                          <div className="absolute right-3 top-3 rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-xs">
-                            QC {v.inspectionScore}/100
+                          <div className="absolute right-3 top-3 rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-xs tabular-nums">
+                            QC {v.inspectionScore}/100 ({v.inspectionChecklist.filter((c) => c.score > 0).length}/5)
                           </div>
 
                           <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/75 via-black/30 to-transparent px-3 pb-2.5 pt-6 text-[11px] text-white">
@@ -578,27 +610,33 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                             </span>
                           </div>
 
-                          {showFinancials && v.purchaseCost !== null && (
-                            <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl bg-zinc-50 p-2.5 text-[11px] tabular-nums dark:bg-zinc-900/70">
-                              <div>
-                                <span className="block text-[10px] text-zinc-400">HPP Beli</span>
-                                <span className="font-semibold text-zinc-700 dark:text-zinc-300">
-                                  {formatCompactRupiah(purchaseCost)}
-                                </span>
+                          {showFinancials && (
+                            v.purchaseCost !== null ? (
+                              <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl bg-zinc-50 p-2.5 text-[11px] tabular-nums dark:bg-zinc-900/70">
+                                <div>
+                                  <span className="block text-[10px] text-zinc-400">HPP Beli</span>
+                                  <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                                    {formatCompactRupiah(purchaseCost)}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="block text-[10px] text-zinc-400">Salon/QC</span>
+                                  <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                                    {formatCompactRupiah(reconCost)}
+                                  </span>
+                                </div>
+                                <div className="text-right">
+                                  <span className="block text-[10px] text-zinc-400">Est. Margin</span>
+                                  <span className={`font-bold ${estMargin >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'}`}>
+                                    {formatCompactRupiah(estMargin)}
+                                  </span>
+                                </div>
                               </div>
-                              <div>
-                                <span className="block text-[10px] text-zinc-400">Salon/QC</span>
-                                <span className="font-semibold text-zinc-700 dark:text-zinc-300">
-                                  {formatCompactRupiah(reconCost)}
-                                </span>
+                            ) : (
+                              <div className="mt-2.5 rounded-xl bg-amber-50/80 px-2.5 py-2 text-[11px] font-medium text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
+                                HPP belum diisi — estimasi margin belum tersedia
                               </div>
-                              <div className="text-right">
-                                <span className="block text-[10px] text-zinc-400">Est. Margin</span>
-                                <span className={`font-bold ${estMargin >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'}`}>
-                                  {formatCompactRupiah(estMargin)}
-                                </span>
-                              </div>
-                            </div>
+                            )
                           )}
 
                           {/* Actions */}
@@ -621,17 +659,23 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                             ) : (
                               <div className="space-y-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                                 <div className="flex items-center gap-1.5">
-                                  <select
-                                    aria-label={`Ubah status ${v.model}`}
-                                    value={v.status}
-                                    onChange={(e) => handleQuickStatusChange(v, e.target.value as VehicleStatus)}
-                                    className="h-8 flex-1 rounded-lg border border-zinc-200 bg-white px-2 text-xs font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 cursor-pointer"
-                                  >
-                                    <option value="READY">READY</option>
-                                    <option value="COMING_SOON">COMING SOON</option>
-                                    <option value="BOOKED">BOOKED</option>
-                                    <option value="SOLD">Tandai SOLD →</option>
-                                  </select>
+                                  {canManageStatus ? (
+                                    <select
+                                      aria-label={`Ubah status ${v.model}`}
+                                      value={v.status}
+                                      onChange={(e) => handleQuickStatusChange(v, e.target.value as VehicleStatus)}
+                                      className="h-8 flex-1 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2.5 pr-7 text-xs font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron transition-[border-color,background-color] hover:border-zinc-400 focus:border-[#0D0D0F] focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 dark:focus:bg-zinc-900 cursor-pointer"
+                                    >
+                                      <option value="READY">Ready</option>
+                                      <option value="COMING_SOON">Coming Soon</option>
+                                      <option value="BOOKED">Booked</option>
+                                      <option value="SOLD">Tandai Sold →</option>
+                                    </select>
+                                  ) : (
+                                    <div className="flex-1">
+                                      <StatusBadge status={v.status} />
+                                    </div>
+                                  )}
                                   <Link
                                     href={`/admin/inventory/${v.id}`}
                                     title="Detail Unit"
@@ -644,9 +688,11 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                                     <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                                   </Button>
                                 </div>
-                                <Button size="sm" className="w-full" onClick={() => setSellModalVehicle(v)}>
-                                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Closing / Tandai SOLD
-                                </Button>
+                                {canManageStatus && (
+                                  <Button size="sm" className="w-full" onClick={() => setSellModalVehicle(v)}>
+                                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Closing / Tandai SOLD
+                                  </Button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -673,7 +719,7 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
         />
 
         {/* Mobile Floating Action Button Pill (+ Unit) above bottom navigation */}
-        {!formModalOpen && !sellModalVehicle && (
+        {canCreateVehicle && !formModalOpen && !sellModalVehicle && (
           <button
             type="button"
             onClick={openAddModal}

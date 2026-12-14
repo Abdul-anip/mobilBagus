@@ -167,7 +167,7 @@ export interface AdminLeadVehiclePreview {
   slug: string;
   code: string;
   title: string;
-  photo: string;
+  photo: string | null;
   priceCash: number;
   status: VehicleStatus;
 }
@@ -191,7 +191,7 @@ export interface AdminActiveVehicleOption {
   id: string;
   label: string;
   slug: string;
-  photo: string;
+  photo: string | null;
   status: VehicleStatus;
   priceCash: number;
 }

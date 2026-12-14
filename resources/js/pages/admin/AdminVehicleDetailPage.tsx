@@ -41,6 +41,9 @@ export function AdminVehicleDetailPage({
   const { props } = usePage<InertiaSharedProps>();
   const role = props.auth.user?.role ?? 'sales';
   const showFinancials = canViewFinancialCosts(role);
+  const canDeleteVehicle = role === 'owner';
+  const canMarkSold = role === 'owner' || role === 'finance' || role === 'sales';
+  const canRevertSold = role === 'owner' || role === 'finance';
 
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -55,10 +58,14 @@ export function AdminVehicleDetailPage({
   }, [vehicle.id, vehicle.photos.length]);
 
   const soldTx = vehicle.status === 'SOLD' ? vehicle.activeTransaction : null;
-  const purchaseCost = soldTx?.purchaseCost ?? vehicle.purchaseCost ?? 0;
+  const effectivePurchaseCost = soldTx ? soldTx.purchaseCost : vehicle.purchaseCost;
   const reconditioningCost = soldTx?.reconditioningCost ?? vehicle.reconditioningCost ?? 0;
   const marginAmount =
-    soldTx?.netMargin ?? vehicle.priceCash - purchaseCost - reconditioningCost;
+    soldTx !== null
+      ? soldTx.netMargin
+      : effectivePurchaseCost !== null
+        ? vehicle.priceCash - effectivePurchaseCost - reconditioningCost
+        : null;
   const currentPhoto = vehicle.photos[activePhotoIdx] ?? vehicle.photos[0];
 
   const handleConfirmDelete = () => {
@@ -94,7 +101,7 @@ export function AdminVehicleDetailPage({
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Lihat di Katalog
               </Link>
             )}
-            {vehicle.status !== 'SOLD' && (
+            {vehicle.status !== 'SOLD' && canDeleteVehicle && (
               <Button
                 variant="outline"
                 size="sm"
@@ -184,7 +191,7 @@ export function AdminVehicleDetailPage({
 
             {/* Primary Actions directly below Price */}
             {vehicle.status !== 'SOLD' ? (
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className={cn('grid gap-2.5', canMarkSold ? 'grid-cols-2' : 'grid-cols-1')}>
                 <Button
                   variant="outline"
                   className="w-full"
@@ -192,15 +199,17 @@ export function AdminVehicleDetailPage({
                 >
                   <Pencil className="h-4 w-4" aria-hidden="true" /> Edit Spesifikasi
                 </Button>
-                <Button
-                  className="w-full"
-                  onClick={() => setSellModalOpen(true)}
-                >
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Tandai SOLD
-                </Button>
+                {canMarkSold && (
+                  <Button
+                    className="w-full"
+                    onClick={() => setSellModalOpen(true)}
+                  >
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Tandai SOLD
+                  </Button>
+                )}
               </div>
             ) : soldTx ? (
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className={cn('grid gap-2.5', canRevertSold ? 'grid-cols-2' : 'grid-cols-1')}>
                 <Button
                   variant="outline"
                   className="w-full"
@@ -208,13 +217,15 @@ export function AdminVehicleDetailPage({
                 >
                   <Pencil className="h-4 w-4" aria-hidden="true" /> Edit Transaksi
                 </Button>
-                <Button
-                  variant="outline"
-                  className="w-full border-red-200 text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-                  onClick={() => setRevertSoldModalOpen(true)}
-                >
-                  <RotateCcw className="h-4 w-4" aria-hidden="true" /> Batalkan SOLD
-                </Button>
+                {canRevertSold && (
+                  <Button
+                    variant="outline"
+                    className="w-full border-red-200 text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                    onClick={() => setRevertSoldModalOpen(true)}
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" /> Batalkan SOLD
+                  </Button>
+                )}
               </div>
             ) : null}
 
@@ -251,7 +262,7 @@ export function AdminVehicleDetailPage({
 
           {/* Right Column: Financials, QC Scorecard, Related Leads */}
           <div className="space-y-4 lg:col-span-5">
-            {showFinancials && (vehicle.purchaseCost !== null || soldTx !== null) ? (
+            {showFinancials ? (
               <Card className="space-y-2 p-4 text-xs">
                 <p className="font-bold text-zinc-900 dark:text-white">
                   {soldTx
@@ -260,7 +271,11 @@ export function AdminVehicleDetailPage({
                 </p>
                 <div className="flex justify-between">
                   <span className="text-zinc-500 dark:text-zinc-400">Modal / Harga Beli (HPP)</span>
-                  <span className="font-medium tabular-nums">{formatRupiah(purchaseCost)}</span>
+                  {effectivePurchaseCost !== null ? (
+                    <span className="font-medium tabular-nums">{formatRupiah(effectivePurchaseCost)}</span>
+                  ) : (
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">Belum diisi</span>
+                  )}
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500 dark:text-zinc-400">Biaya Salon & Rekondisi</span>
@@ -270,15 +285,19 @@ export function AdminVehicleDetailPage({
                   <span className="font-semibold">
                     {soldTx ? 'Profit Bersih Final' : 'Estimasi Profit Bersih'}
                   </span>
-                  <span
-                    className={cn(
-                      'font-bold tabular-nums',
-                      marginAmount >= 0 ? 'text-[#16A34A] dark:text-emerald-400' : 'text-[#DC2626] dark:text-red-400',
-                    )}
-                  >
-                    {marginAmount >= 0 ? '+' : ''}
-                    {formatRupiah(marginAmount)}
-                  </span>
+                  {marginAmount !== null ? (
+                    <span
+                      className={cn(
+                        'font-bold tabular-nums',
+                        marginAmount >= 0 ? 'text-[#16A34A] dark:text-emerald-400' : 'text-[#DC2626] dark:text-red-400',
+                      )}
+                    >
+                      {marginAmount >= 0 ? '+' : ''}
+                      {formatRupiah(marginAmount)}
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-zinc-400">HPP belum diisi</span>
+                  )}
                 </div>
               </Card>
             ) : (

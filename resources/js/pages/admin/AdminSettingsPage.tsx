@@ -534,7 +534,7 @@ export function AdminSettingsPage({
                 required
                 value={settingsForm.data.whatsapp_number}
                 onChange={(e) => settingsForm.setData('whatsapp_number', e.target.value)}
-                placeholder="628126718086…"
+                placeholder="628126718086"
               />
               <p className="mt-1 text-[11px] text-zinc-400">
                 Format angka 62 tanpa spasi untuk link tindak lanjut WA.
@@ -556,7 +556,7 @@ export function AdminSettingsPage({
                 required
                 value={settingsForm.data.whatsapp_display}
                 onChange={(e) => settingsForm.setData('whatsapp_display', e.target.value)}
-                placeholder="0812-6718-086…"
+                placeholder="0812-6718-086"
               />
               <p className="mt-1 text-[11px] text-zinc-400">
                 Format rapi yang ditampilkan kepada pengunjung di footer web.
@@ -616,7 +616,7 @@ export function AdminSettingsPage({
                 required
                 value={settingsForm.data.instagram_handle}
                 onChange={(e) => settingsForm.setData('instagram_handle', e.target.value)}
-                placeholder="@mobilbaguspadang…"
+                placeholder="@mobilbaguspadang"
               />
               {settingsForm.errors.instagram_handle && (
                 <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.instagram_handle}</p>
@@ -634,7 +634,7 @@ export function AdminSettingsPage({
                 required
                 value={settingsForm.data.tiktok_handle}
                 onChange={(e) => settingsForm.setData('tiktok_handle', e.target.value)}
-                placeholder="@mobilbagus01…"
+                placeholder="@mobilbagus01"
               />
               {settingsForm.errors.tiktok_handle && (
                 <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.tiktok_handle}</p>
@@ -741,6 +741,7 @@ export function AdminSettingsPage({
                 required
                 value={passwordForm.data.current_password}
                 onChange={(e) => passwordForm.setData('current_password', e.target.value)}
+                placeholder="Masukkan password saat ini…"
               />
               {passwordForm.errors.current_password && (
                 <p className="mt-1 text-[11px] text-red-600">{passwordForm.errors.current_password}</p>
@@ -759,6 +760,7 @@ export function AdminSettingsPage({
                 required
                 value={passwordForm.data.password}
                 onChange={(e) => passwordForm.setData('password', e.target.value)}
+                placeholder="Minimal 8 karakter…"
               />
               {passwordForm.errors.password && (
                 <p className="mt-1 text-[11px] text-red-600">{passwordForm.errors.password}</p>
@@ -777,6 +779,7 @@ export function AdminSettingsPage({
                 required
                 value={passwordForm.data.password_confirmation}
                 onChange={(e) => passwordForm.setData('password_confirmation', e.target.value)}
+                placeholder="Ulangi password baru…"
               />
             </div>
             <div className="flex justify-end gap-2 pt-3">

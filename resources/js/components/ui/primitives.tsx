@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
-import { cn } from '../../lib/format';
+import { cn, formatDigitsId, parseDigitsId } from '../../lib/format';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'whatsapp' | 'danger';
@@ -48,13 +48,17 @@ export function Button({
   );
 }
 
+const FIELD_SURFACE_CLASS =
+  'w-full rounded-xl border border-zinc-300/95 bg-[#F4F5F7] text-base sm:text-sm font-medium leading-snug tracking-[-0.01em] text-[#111827] shadow-[inset_0_1px_2px_rgba(13,13,15,0.04)] placeholder:text-[13px] placeholder:font-normal placeholder:tracking-[-0.005em] placeholder:text-zinc-400/95 transition-[border-color,background-color,box-shadow] duration-150 hover:border-zinc-400 hover:bg-[#EFEFF2] focus:border-[#0D0D0F] focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-[#0D0D0F]/14 focus:shadow-none aria-[invalid=true]:border-red-500 aria-[invalid=true]:bg-red-50/40 aria-[invalid=true]:focus:border-red-600 aria-[invalid=true]:focus:ring-red-500/18 disabled:cursor-not-allowed disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 disabled:shadow-none dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)] dark:placeholder:text-zinc-500 dark:hover:border-zinc-600 dark:hover:bg-zinc-900/90 dark:focus:border-zinc-300 dark:focus:bg-zinc-900 dark:focus:ring-white/16 dark:aria-[invalid=true]:border-red-500 dark:aria-[invalid=true]:bg-red-950/30 dark:disabled:border-zinc-800 dark:disabled:bg-zinc-900/50 dark:disabled:text-zinc-500';
+
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, type, ...props }, ref) => (
     <input
       ref={ref}
       type={type}
       className={cn(
-        'h-10 sm:h-9 w-full rounded-xl border border-zinc-200/90 bg-white px-3 text-[13px] font-medium leading-snug tracking-[-0.01em] text-[#111827] placeholder:text-[13px] placeholder:font-normal placeholder:tracking-normal placeholder:text-zinc-400 transition focus:border-[#0D0D0F] focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400',
+        FIELD_SURFACE_CLASS,
+        'h-11 sm:h-10 px-3.5',
         (type === 'number' || type === 'date' || type === 'tel') && 'tabular-nums',
         className,
       )}
@@ -64,12 +68,42 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
 );
 Input.displayName = 'Input';
 
+export interface RupiahInputProps
+  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onChange'> {
+  value: number | string | null | undefined;
+  onValueChange: (value: number | null) => void;
+}
+
+export const RupiahInput = React.forwardRef<HTMLInputElement, RupiahInputProps>(
+  ({ className, value, onValueChange, ...props }, ref) => (
+    <div className="relative">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-2 left-0 flex w-10 items-center justify-center border-r border-zinc-300/80 text-xs font-bold text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
+      >
+        Rp
+      </span>
+      <Input
+        ref={ref}
+        type="text"
+        inputMode="numeric"
+        value={formatDigitsId(value)}
+        onChange={(e) => onValueChange(parseDigitsId(e.target.value))}
+        className={cn('pl-12 tabular-nums', className)}
+        {...props}
+      />
+    </div>
+  ),
+);
+RupiahInput.displayName = 'RupiahInput';
+
 export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
   ({ className, ...props }, ref) => (
     <select
       ref={ref}
       className={cn(
-        'h-10 sm:h-9 w-full rounded-xl border border-zinc-200/90 bg-white px-3 text-[13px] font-medium leading-snug tracking-[-0.01em] text-[#111827] transition focus:border-[#0D0D0F] focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-400',
+        FIELD_SURFACE_CLASS,
+        'h-11 sm:h-10 pl-3 pr-8 text-[13px] sm:text-[13px] font-medium tracking-[-0.01em] truncate appearance-none select-chevron cursor-pointer',
         className,
       )}
       {...props}
@@ -85,7 +119,8 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'w-full rounded-xl border border-zinc-200/90 bg-white px-3 py-2 text-[13px] font-normal leading-relaxed tracking-[-0.005em] text-[#111827] placeholder:text-[13px] placeholder:font-normal placeholder:tracking-normal placeholder:text-zinc-400 transition focus:border-[#0D0D0F] focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400',
+      FIELD_SURFACE_CLASS,
+      'min-h-[88px] px-3.5 py-2.5 font-normal leading-relaxed tracking-[-0.005em]',
       className,
     )}
     {...props}

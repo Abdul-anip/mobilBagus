@@ -77,7 +77,7 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
               required
               value={data.customer_name}
               onChange={(e) => setData('customer_name', e.target.value)}
-              placeholder="cth. Budi Santoso"
+              placeholder="Budi Santoso"
               aria-invalid={errors.customer_name ? 'true' : undefined}
             />
             {errors.customer_name && (
@@ -93,7 +93,7 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
               type="tel"
               value={data.phone}
               onChange={(e) => setData('phone', e.target.value)}
-              placeholder="0812xxxx"
+              placeholder="0812-xxxx-xxxx"
               aria-invalid={errors.phone ? 'true' : undefined}
             />
             {errors.phone && (
@@ -111,7 +111,7 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
             rows={4}
             value={data.notes}
             onChange={(e) => setData('notes', e.target.value)}
-            placeholder="Tulis pertanyaan mengenai kondisi unit, simulasi kredit, atau jadwal cek unit..."
+            placeholder="Tulis pertanyaan soal kondisi unit, simulasi kredit, atau jadwal cek…"
             aria-invalid={errors.notes ? 'true' : undefined}
           />
           {errors.notes && (

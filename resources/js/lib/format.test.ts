@@ -3,10 +3,15 @@ import {
   buildWhatsAppMessage,
   calculateCreditEstimate,
   canViewFinancialCosts,
+  computeHonestQcScore,
   daysUntil,
   formatCompactRupiah,
+  formatDigitsId,
   formatKm,
   formatRupiah,
+  INDONESIAN_PLATE_REGEX,
+  normalizePlateInput,
+  parseDigitsId,
 } from './format';
 
 describe('format and calculation utilities', () => {
@@ -15,6 +20,20 @@ describe('format and calculation utilities', () => {
     expect(formatRupiah(-5000000)).toBe('-Rp5.000.000');
     expect(formatCompactRupiah(228000000)).toBe('Rp228 jt');
     expect(formatCompactRupiah(1250000000)).toBe('Rp1,25 M');
+  });
+
+  it('formats and parses Indonesian thousand-separated currency inputs', () => {
+    expect(formatDigitsId(225000000)).toBe('225.000.000');
+    expect(formatDigitsId('225.000.000')).toBe('225.000.000');
+    expect(formatDigitsId(0)).toBe('0');
+    expect(formatDigitsId('')).toBe('');
+    expect(formatDigitsId(null)).toBe('');
+
+    expect(parseDigitsId('225.000.000')).toBe(225000000);
+    expect(parseDigitsId('Rp 4.800.000')).toBe(4800000);
+    expect(parseDigitsId('0')).toBe(0);
+    expect(parseDigitsId('')).toBeNull();
+    expect(parseDigitsId('abc')).toBeNull();
   });
 
   it('formats kilometers cleanly', () => {
@@ -86,5 +105,41 @@ describe('format and calculation utilities', () => {
 
     const todayIso = new Date().toISOString().slice(0, 10);
     expect(daysUntil(todayIso)).toBe(0);
+  });
+
+  it('computes honest QC score across all 5 mandatory categories instead of only filled items', () => {
+    const singleCategory = computeHonestQcScore([
+      { key: 'eksterior', score: 100 },
+      { key: 'interior', score: 0 },
+      { key: 'mesin', score: 0 },
+      { key: 'kakiKaki', score: 0 },
+      { key: 'dokumen', score: 0 },
+    ]);
+
+    expect(singleCategory.score).toBe(20);
+    expect(singleCategory.checkedCount).toBe(1);
+    expect(singleCategory.totalCategories).toBe(5);
+
+    const allChecked = computeHonestQcScore([
+      { key: 'eksterior', score: 92 },
+      { key: 'interior', score: 96 },
+      { key: 'mesin', score: 94 },
+      { key: 'kakiKaki', score: 90 },
+      { key: 'dokumen', score: 98 },
+    ]);
+
+    expect(allChecked.score).toBe(94);
+    expect(allChecked.checkedCount).toBe(5);
+
+    const empty = computeHonestQcScore([]);
+    expect(empty.score).toBe(0);
+    expect(empty.checkedCount).toBe(0);
+  });
+
+  it('normalizes and validates complete Indonesian license plates', () => {
+    expect(normalizePlateInput(' ba1234xy ')).toBe('BA 1234 XY');
+    expect(INDONESIAN_PLATE_REGEX.test(normalizePlateInput('ba 1234 xy'))).toBe(true);
+    expect(INDONESIAN_PLATE_REGEX.test(normalizePlateInput('BA'))).toBe(false);
+    expect(INDONESIAN_PLATE_REGEX.test(normalizePlateInput('BA 1234'))).toBe(false);
   });
 });

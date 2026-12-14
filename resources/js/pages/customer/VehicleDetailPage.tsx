@@ -29,7 +29,7 @@ import {
 import { useWishlist } from '../../hooks/useWishlist';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
 import type { InertiaSharedProps, PublicVehicle } from '../../types/showroom';
-import { Button, Input, Modal, Select, Textarea } from '../../components/ui/primitives';
+import { Button, Input, Modal, RupiahInput, Select, Textarea } from '../../components/ui/primitives';
 import { AdminInquiryModal } from '../../components/shared/AdminInquiryModal';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { VehicleImage } from '../../components/shared/VehicleImage';
@@ -593,7 +593,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   required
                   value={testDriveForm.data.customer_name}
                   onChange={(e) => testDriveForm.setData('customer_name', e.target.value)}
-                  placeholder="cth. Randi Pratama"
+                  placeholder="Randi Pratama"
                   aria-invalid={testDriveForm.errors.customer_name ? 'true' : undefined}
                 />
                 {testDriveForm.errors.customer_name && (
@@ -609,7 +609,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   type="tel"
                   value={testDriveForm.data.phone}
                   onChange={(e) => testDriveForm.setData('phone', e.target.value)}
-                  placeholder="0813xxxx"
+                  placeholder="0812-xxxx-xxxx"
                   aria-invalid={testDriveForm.errors.phone ? 'true' : undefined}
                 />
                 {testDriveForm.errors.phone && (
@@ -660,7 +660,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 rows={2}
                 value={testDriveForm.data.notes}
                 onChange={(e) => testDriveForm.setData('notes', e.target.value)}
-                placeholder="cth. Datang bersama mekanik, ingin sekalian cek simulasi kredit..."
+                placeholder="Tulis catatan kunjungan atau permintaan simulasi kredit…"
                 aria-invalid={testDriveForm.errors.notes ? 'true' : undefined}
               />
               {testDriveForm.errors.notes && (
@@ -679,7 +679,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 Batal
               </Button>
               <Button type="submit" disabled={testDriveForm.processing}>
-                {testDriveForm.processing ? 'Mengirim...' : 'Konfirmasi Jadwal Kunjungan'}
+                {testDriveForm.processing ? 'Mengirim…' : 'Konfirmasi Jadwal Kunjungan'}
               </Button>
             </div>
           </form>
@@ -700,7 +700,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   required
                   value={negoForm.data.customer_name}
                   onChange={(e) => negoForm.setData('customer_name', e.target.value)}
-                  placeholder="Nama Anda"
+                  placeholder="Budi Santoso"
                   aria-invalid={negoForm.errors.customer_name ? 'true' : undefined}
                 />
                 {negoForm.errors.customer_name && (
@@ -716,7 +716,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   type="tel"
                   value={negoForm.data.phone}
                   onChange={(e) => negoForm.setData('phone', e.target.value)}
-                  placeholder="0812xxxx"
+                  placeholder="0812-xxxx-xxxx"
                   aria-invalid={negoForm.errors.phone ? 'true' : undefined}
                 />
                 {negoForm.errors.phone && (
@@ -728,13 +728,11 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700">Harga Penawaran (Rp) *</label>
-              <Input
+              <RupiahInput
                 required
-                type="number"
-                min={10000000}
-                max={10000000000}
                 value={negoForm.data.offer_price}
-                onChange={(e) => negoForm.setData('offer_price', e.target.value)}
+                onValueChange={(val) => negoForm.setData('offer_price', val === null ? '' : String(val))}
+                placeholder="215.000.000"
                 aria-invalid={negoForm.errors.offer_price ? 'true' : undefined}
               />
               {negoForm.errors.offer_price && (
@@ -749,7 +747,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 rows={2}
                 value={negoForm.data.notes}
                 onChange={(e) => negoForm.setData('notes', e.target.value)}
-                placeholder="cth. Rencana cash keras besok, atau siap booking fee 5jt..."
+                placeholder="Tulis rencana pembayaran atau catatan penawaran…"
                 aria-invalid={negoForm.errors.notes ? 'true' : undefined}
               />
               {negoForm.errors.notes && (

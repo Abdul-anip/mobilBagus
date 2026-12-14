@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { PublicVehicle, UserRole } from '../types/showroom';
+import type { InspectionCategory, PublicVehicle, UserRole } from '../types/showroom';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -13,6 +13,28 @@ export function formatRupiah(amount: number): string {
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return rounded < 0 ? `-Rp${absFormatted}` : `Rp${absFormatted}`;
+}
+
+const idNumberFormatter = new Intl.NumberFormat('id-ID');
+
+export function formatDigitsId(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '';
+  const digits =
+    typeof value === 'number'
+      ? Number.isFinite(value)
+        ? String(Math.max(0, Math.round(value)))
+        : ''
+      : value.replace(/\D/g, '');
+  if (!digits) return '';
+  const num = Number(digits);
+  return Number.isSafeInteger(num) ? idNumberFormatter.format(num) : digits;
+}
+
+export function parseDigitsId(raw: string): number | null {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return null;
+  const num = Number(digits);
+  return Number.isSafeInteger(num) ? num : null;
 }
 
 export function formatCompactRupiah(amount: number): string {
@@ -135,4 +157,47 @@ export function slugifyVehicle(brand: string, model: string, year: number, idSuf
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
+}
+
+export const QC_CATEGORIES: Array<{ key: InspectionCategory['key']; label: string }> = [
+  { key: 'eksterior', label: 'Eksterior & Rangka' },
+  { key: 'interior', label: 'Interior & AC' },
+  { key: 'mesin', label: 'Mesin & Transmisi' },
+  { key: 'kakiKaki', label: 'Kaki-kaki & Pengereman' },
+  { key: 'dokumen', label: 'Dokumen BPKB & STNK' },
+];
+
+export const INDONESIAN_PLATE_REGEX = /^[A-Z]{1,2}\s?\d{1,4}\s?[A-Z]{1,3}$/;
+
+export function normalizePlateInput(raw: string): string {
+  const cleaned = raw.trim().toUpperCase().replace(/\s+/g, ' ');
+  const compact = cleaned.replace(/\s+/g, '');
+  const match = /^([A-Z]{1,2})(\d{1,4})([A-Z]{1,3})$/.exec(compact);
+  return match ? `${match[1]} ${match[2]} ${match[3]}` : cleaned;
+}
+
+export function computeHonestQcScore(checklist: Pick<InspectionCategory, 'key' | 'score'>[]): {
+  score: number;
+  checkedCount: number;
+  totalCategories: number;
+} {
+  const totalCategories = QC_CATEGORIES.length;
+  const byKey = new Map(checklist.map((item) => [item.key, item.score]));
+  let sum = 0;
+  let checkedCount = 0;
+
+  for (const category of QC_CATEGORIES) {
+    const rawScore = Number(byKey.get(category.key) ?? 0);
+    const clamped = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, Math.round(rawScore))) : 0;
+    if (clamped > 0) {
+      checkedCount += 1;
+    }
+    sum += clamped;
+  }
+
+  return {
+    score: checkedCount > 0 ? Math.round(sum / totalCategories) : 0,
+    checkedCount,
+    totalCategories,
+  };
 }

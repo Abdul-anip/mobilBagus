@@ -326,7 +326,7 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
                   <Input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Cari Rush, HR-V, Plat BA..."
+                    placeholder="Cari Rush, HR-V, plat BA…"
                     className="pl-10"
                   />
                 </div>
