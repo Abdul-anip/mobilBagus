@@ -367,7 +367,7 @@ class InventoryController extends Controller
         Vehicle $vehicle,
         RevertVehicleSoldAction $revertSold,
     ): RedirectResponse {
-        $transaction = $revertSold->execute($vehicle, (string) $request->validated('void_reason'));
+        $transaction = $revertSold->execute($vehicle, (string) $request->validated('void_reason'), $request->user());
 
         return back()->with(
             'success',

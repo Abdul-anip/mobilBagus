@@ -15,7 +15,7 @@ class TransactionController extends Controller
         SaleTransaction $transaction,
         UpdateTransactionAction $updateTransaction,
     ): RedirectResponse {
-        $updated = $updateTransaction->execute($transaction, $request->validated());
+        $updated = $updateTransaction->execute($transaction, $request->validated(), $request->user());
 
         return back()->with('success', "Transaksi {$updated->vehicle_label} berhasil diperbarui.");
     }

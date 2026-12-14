@@ -60,6 +60,7 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
+                'retryAfter' => fn () => $request->session()->get('retry_after'),
             ],
             'vapidPublicKey' => $user ? (config('webpush.vapid.public_key') ?: null) : null,
         ];

@@ -20,23 +20,29 @@ class ProductionSeeder extends Seeder
         $password = env('OWNER_PASSWORD');
         $password = is_string($password) && trim($password) !== '' ? $password : null;
 
-        if ($password === null) {
-            if (app()->isProduction()) {
-                throw new \RuntimeException('OWNER_PASSWORD must be configured when running ProductionSeeder in production.');
-            }
-
-            $password = 'password';
+        if ($password === null || mb_strlen($password) < 12) {
+            throw new \RuntimeException(
+                'OWNER_PASSWORD must be configured with at least 12 characters when running ProductionSeeder.',
+            );
         }
 
-        User::query()->updateOrCreate(
-            ['email' => $email],
-            [
+        $existingOwner = User::query()->where('email', $email)->first();
+
+        if ($existingOwner) {
+            $existingOwner->update([
                 'name' => $name,
+                'role' => UserRole::Owner,
+                'is_active' => true,
+            ]);
+        } else {
+            User::query()->create([
+                'name' => $name,
+                'email' => $email,
                 'password' => $password,
                 'role' => UserRole::Owner,
                 'is_active' => true,
-            ],
-        );
+            ]);
+        }
 
         $setting = ShowroomSetting::query()->orderBy('id')->first();
         if ($setting) {

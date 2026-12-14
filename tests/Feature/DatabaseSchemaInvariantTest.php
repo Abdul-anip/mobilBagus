@@ -189,52 +189,85 @@ class DatabaseSchemaInvariantTest extends TestCase
         }
     }
 
-    public function test_production_seeder_creates_only_owner_and_settings_with_zero_dummy_vehicles(): void
+    public function test_production_seeder_creates_only_owner_and_settings_with_zero_dummy_vehicles_and_preserves_existing_password(): void
     {
-        $this->seed(ProductionSeeder::class);
-        $this->seed(ProductionSeeder::class);
+        $this->withOwnerPasswordEnv('SuperSecureOwnerPass#2026', function (): void {
+            $this->seed(ProductionSeeder::class);
 
-        $this->assertSame(1, User::count());
-        $owner = User::firstOrFail();
-        $this->assertSame(UserRole::Owner, $owner->role);
-        $this->assertTrue($owner->is_active);
-        $this->assertSame('owner@mobilbaguspadang.com', $owner->email);
+            $owner = User::firstOrFail();
+            $originalHash = $owner->password;
 
-        $this->assertSame(1, ShowroomSetting::count());
-        $settings = ShowroomSetting::current();
-        $this->assertSame('MOBILBAGUS', $settings->brand_name);
-        $this->assertSame('@mobilbaguspadang', $settings->instagram_handle);
-        $this->assertSame('@mobilbagus01', $settings->tiktok_handle);
-        $this->assertSame('Jl. Belanti Raya No. 5, Padang, Sumatera Barat', $settings->address);
-        $this->assertSame('Putra', $settings->pic_name);
-        $this->assertSame('0812-6718-086', $settings->whatsapp_display);
-        $this->assertSame('628126718086', $settings->whatsapp_number);
+            // Re-running seeder with a different OWNER_PASSWORD must NOT reset existing owner password.
+            $this->withOwnerPasswordEnv('DifferentValidPassword#2026', function (): void {
+                $this->seed(ProductionSeeder::class);
+            });
 
-        $this->assertSame(0, Vehicle::count());
-        $this->assertSame(0, VehiclePhoto::count());
-        $this->assertSame(0, Lead::count());
-        $this->assertSame(0, SaleTransaction::count());
+            $this->assertSame(1, User::count());
+            $owner->refresh();
+            $this->assertSame($originalHash, $owner->password);
+            $this->assertSame(UserRole::Owner, $owner->role);
+            $this->assertTrue($owner->is_active);
+            $this->assertSame('owner@mobilbaguspadang.com', $owner->email);
+
+            $this->assertSame(1, ShowroomSetting::count());
+            $settings = ShowroomSetting::current();
+            $this->assertSame('MOBILBAGUS', $settings->brand_name);
+            $this->assertSame('@mobilbaguspadang', $settings->instagram_handle);
+            $this->assertSame('@mobilbagus01', $settings->tiktok_handle);
+            $this->assertSame('Jl. Belanti Raya No. 5, Padang, Sumatera Barat', $settings->address);
+            $this->assertSame('Putra', $settings->pic_name);
+            $this->assertSame('0812-6718-086', $settings->whatsapp_display);
+            $this->assertSame('628126718086', $settings->whatsapp_number);
+
+            $this->assertSame(0, Vehicle::count());
+            $this->assertSame(0, VehiclePhoto::count());
+            $this->assertSame(0, Lead::count());
+            $this->assertSame(0, SaleTransaction::count());
+        });
     }
 
-    public function test_production_seeder_throws_when_owner_password_blank_in_production(): void
+    public function test_production_seeder_throws_when_owner_password_blank_or_short_in_non_production(): void
     {
-        $originalEnv = $this->app['env'];
+        $this->assertFalse($this->app->isProduction());
+
+        foreach (['', 'Short11Char'] as $invalidPassword) {
+            $thrown = null;
+            $this->withOwnerPasswordEnv($invalidPassword, function () use (&$thrown): void {
+                try {
+                    $this->seed(ProductionSeeder::class);
+                } catch (\RuntimeException $e) {
+                    $thrown = $e;
+                }
+            });
+
+            $this->assertInstanceOf(
+                \RuntimeException::class,
+                $thrown,
+                "Expected ProductionSeeder to reject OWNER_PASSWORD='{$invalidPassword}' in non-production.",
+            );
+        }
+    }
+
+    /**
+     * @param  callable(): void  $callback
+     */
+    private function withOwnerPasswordEnv(?string $value, callable $callback): void
+    {
         $originalEnvVar = $_ENV['OWNER_PASSWORD'] ?? null;
         $originalServerVar = $_SERVER['OWNER_PASSWORD'] ?? null;
 
         try {
-            $this->app['env'] = 'production';
-            $_ENV['OWNER_PASSWORD'] = '';
-            $_SERVER['OWNER_PASSWORD'] = '';
-            putenv('OWNER_PASSWORD=');
+            if ($value === null) {
+                unset($_ENV['OWNER_PASSWORD'], $_SERVER['OWNER_PASSWORD']);
+                putenv('OWNER_PASSWORD');
+            } else {
+                $_ENV['OWNER_PASSWORD'] = $value;
+                $_SERVER['OWNER_PASSWORD'] = $value;
+                putenv("OWNER_PASSWORD={$value}");
+            }
 
-            $this->expectException(\RuntimeException::class);
-            $this->artisan('db:seed', [
-                '--class' => ProductionSeeder::class,
-                '--force' => true,
-            ]);
+            $callback();
         } finally {
-            $this->app['env'] = $originalEnv;
             if ($originalEnvVar === null) {
                 unset($_ENV['OWNER_PASSWORD']);
             } else {
@@ -273,8 +306,10 @@ class DatabaseSchemaInvariantTest extends TestCase
 
     public function test_demo_seeder_populates_seed_data_idempotently(): void
     {
-        $this->seed(DemoSeeder::class);
-        $this->seed(DemoSeeder::class);
+        $this->withOwnerPasswordEnv('DemoSeederStrongPass#2026', function (): void {
+            $this->seed(DemoSeeder::class);
+            $this->seed(DemoSeeder::class);
+        });
 
         $this->assertSame(1, User::count());
         $this->assertSame(1, ShowroomSetting::count());

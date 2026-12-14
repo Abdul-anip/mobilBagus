@@ -22,6 +22,7 @@ class AdminVehicleData
     public static function fromModel(Vehicle $vehicle, User $viewer): array
     {
         $canViewFinancials = $viewer->canViewFinancialCosts();
+        $canViewSalesSummary = $viewer->canViewSalesSummary();
         $orderedPhotos = $vehicle->photos->sortBy([
             ['sort_order', 'asc'],
             ['id', 'asc'],
@@ -89,7 +90,7 @@ class AdminVehicleData
             'soldPaymentMethod' => $activeTransaction?->payment_method?->value,
             'leasingPartner' => $activeTransaction?->leasing_partner,
             'activeTransaction' => $activeTransaction
-                ? self::mapTransaction($activeTransaction, $canViewFinancials)
+                ? self::mapTransaction($activeTransaction, $canViewFinancials, $canViewSalesSummary)
                 : null,
             'leadsCount' => (int) ($vehicle->leads_count ?? ($vehicle->relationLoaded('leads') ? $vehicle->leads->count() : 0)),
         ];
@@ -98,7 +99,7 @@ class AdminVehicleData
     /**
      * @return array<string, mixed>
      */
-    private static function mapTransaction(SaleTransaction $transaction, bool $canViewFinancials): array
+    private static function mapTransaction(SaleTransaction $transaction, bool $canViewFinancials, bool $canViewSalesSummary): array
     {
         return [
             'id' => (string) $transaction->id,
@@ -106,8 +107,8 @@ class AdminVehicleData
             'vehicleLabel' => $transaction->vehicle_label,
             'brand' => $transaction->brand,
             'buyerName' => $transaction->buyer_name,
-            'buyerPhone' => $transaction->buyer_phone,
-            'dealPrice' => (int) $transaction->deal_price,
+            'buyerPhone' => $canViewSalesSummary ? $transaction->buyer_phone : null,
+            'dealPrice' => $canViewSalesSummary ? (int) $transaction->deal_price : null,
             'purchaseCost' => $canViewFinancials && $transaction->purchase_cost !== null
                 ? (int) $transaction->purchase_cost
                 : null,
@@ -117,7 +118,7 @@ class AdminVehicleData
                 : null,
             'paymentMethod' => $transaction->payment_method?->value ?? (string) $transaction->payment_method,
             'leasingPartner' => $transaction->leasing_partner,
-            'soldAt' => $transaction->sold_at?->toIso8601String() ?? '',
+            'soldAt' => $transaction->sold_at?->timezone((string) config('app.timezone'))->toIso8601String() ?? '',
             'daysToSell' => (int) $transaction->days_to_sell,
             'buyerQuote' => $transaction->buyer_quote,
         ];

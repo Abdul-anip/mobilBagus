@@ -35,7 +35,9 @@ Route::prefix('admin')->group(function (): void {
         Route::patch('/transactions/{transaction}', [TransactionController::class, 'update'])->name('admin.transactions.update');
 
         Route::post('/logout', [AuthController::class, 'logout'])->name('admin.logout');
-        Route::put('/password', [AuthController::class, 'updatePassword'])->name('admin.password.update');
+        Route::put('/password', [AuthController::class, 'updatePassword'])
+            ->middleware('throttle:5,1')
+            ->name('admin.password.update');
 
         Route::get('/inventory', [InventoryController::class, 'index'])->name('admin.inventory.index');
         Route::post('/inventory', [InventoryController::class, 'store'])->name('admin.inventory.store');

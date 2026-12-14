@@ -6,11 +6,13 @@ use App\Enums\LeadStage;
 use App\Enums\PaymentMethod;
 use App\Enums\UserRole;
 use App\Enums\VehicleStatus;
+use App\Models\AuditLog;
 use App\Models\Lead;
 use App\Models\SaleTransaction;
 use App\Models\ShowroomSetting;
 use App\Models\User;
 use App\Models\Vehicle;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -710,5 +712,206 @@ class SaleLifecycleTest extends TestCase
             ->streamedContent();
 
         $this->assertStringContainsString('200000000,,0,', $csv);
+    }
+
+    public function test_sales_and_qc_are_forbidden_from_editing_or_voiding_transactions_and_qc_cannot_view_sales_summary_or_export_csv(): void
+    {
+        $qcUser = User::factory()->create(['role' => UserRole::Qc, 'is_active' => true]);
+        $financeUser = User::factory()->create(['role' => UserRole::Finance, 'is_active' => true]);
+
+        $soldVehicle = Vehicle::factory()->sold()->create();
+        $tx = SaleTransaction::factory()->create([
+            'vehicle_id' => $soldVehicle->id,
+            'buyer_name' => 'Pembeli Awal',
+            'buyer_phone' => '628123456789',
+            'deal_price' => 250_000_000,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+
+        // Sales & QC are rejected (403) when editing or voiding transactions.
+        foreach ([$this->salesUser, $qcUser] as $blockedUser) {
+            $this->actingAs($blockedUser)
+                ->patch("/admin/transactions/{$tx->id}", [
+                    'buyer_name' => 'Ubah Ilegal',
+                    'buyer_phone' => '081234567890',
+                    'deal_price' => 240_000_000,
+                    'payment_method' => PaymentMethod::Cash->value,
+                ])
+                ->assertForbidden();
+
+            $this->actingAs($blockedUser)
+                ->post("/admin/inventory/{$soldVehicle->id}/revert-sold", [
+                    'void_reason' => 'Coba batalkan ilegal',
+                ])
+                ->assertForbidden();
+        }
+
+        // QC sees null totalRevenue, dealPrice, buyerPhone, empty paymentBreakdown, and gets 403 on CSV export.
+        $this->actingAs($qcUser)
+            ->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewSalesSummary', false)
+                ->where('canManageTransactions', false)
+                ->where('canExportCsv', false)
+                ->where('kpis.totalRevenue', null)
+                ->where('kpis.totalPurchaseCost', null)
+                ->where('kpis.totalNetMargin', null)
+                ->has('paymentBreakdown', 0)
+                ->where('transactions.0.dealPrice', null)
+                ->where('transactions.0.buyerPhone', null)
+            );
+
+        $this->actingAs($qcUser)
+            ->get('/admin/transactions/export')
+            ->assertForbidden();
+
+        // Finance CAN edit and void transactions.
+        $this->actingAs($financeUser)
+            ->patch("/admin/transactions/{$tx->id}", [
+                'buyer_name' => 'Pembeli Koreksi Finance',
+                'buyer_phone' => '081234567890',
+                'deal_price' => 248_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('Pembeli Koreksi Finance', $tx->fresh()->buyer_name);
+    }
+
+    public function test_edit_void_and_csv_export_write_audit_logs_with_actor_and_csv_has_no_store_header(): void
+    {
+        $soldVehicle = Vehicle::factory()->sold()->create();
+        $tx = SaleTransaction::factory()->create([
+            'vehicle_id' => $soldVehicle->id,
+            'buyer_name' => 'Pembeli Audit',
+            'buyer_phone' => '6281200001111',
+            'deal_price' => 210_000_000,
+            'purchase_cost' => 185_000_000,
+            'reconditioning_cost' => 2_000_000,
+            'net_margin' => 23_000_000,
+            'payment_method' => PaymentMethod::Cash,
+        ]);
+
+        // 1. Edit transaction writes audit log with actor + before/after values.
+        $this->actingAs($this->owner)
+            ->patch("/admin/transactions/{$tx->id}", [
+                'buyer_name' => 'Pembeli Audit Baru',
+                'buyer_phone' => '081299990000',
+                'deal_price' => 212_000_000,
+                'payment_method' => PaymentMethod::Cash->value,
+            ])
+            ->assertRedirect();
+
+        $editLog = AuditLog::where('action', 'transaction.updated')->firstOrFail();
+        $this->assertSame($this->owner->id, $editLog->user_id);
+        $this->assertSame($tx->id, $editLog->auditable_id);
+        $this->assertSame('Pembeli Audit', $editLog->before['buyer_name']);
+        $this->assertSame(210_000_000, $editLog->before['deal_price']);
+        $this->assertSame('Pembeli Audit Baru', $editLog->after['buyer_name']);
+        $this->assertSame(212_000_000, $editLog->after['deal_price']);
+
+        // 2. CSV export has Cache-Control: no-store and logs actor + row_count.
+        $csvResponse = $this->actingAs($this->owner)
+            ->get('/admin/transactions/export')
+            ->assertOk();
+        $this->assertStringContainsString('no-store', (string) $csvResponse->headers->get('Cache-Control'));
+        $csvResponse->streamedContent();
+
+        $exportLog = AuditLog::where('action', 'transactions.exported')->firstOrFail();
+        $this->assertSame($this->owner->id, $exportLog->user_id);
+        $this->assertSame(1, $exportLog->meta['row_count']);
+
+        // 3. Void SOLD writes audit log with actor and reason.
+        $this->actingAs($this->owner)
+            ->post("/admin/inventory/{$soldVehicle->id}/revert-sold", [
+                'void_reason' => 'Pembeli membatalkan transaksi',
+            ])
+            ->assertRedirect();
+
+        $voidLog = AuditLog::where('action', 'transaction.voided')->firstOrFail();
+        $this->assertSame($this->owner->id, $voidLog->user_id);
+        $this->assertSame($tx->id, $voidLog->auditable_id);
+        $this->assertSame('Pembeli membatalkan transaksi', $voidLog->after['void_reason']);
+    }
+
+    public function test_dashboard_paginates_transaction_history_and_rounds_payment_breakdown_to_100_percent(): void
+    {
+        $methods = [PaymentMethod::Cash, PaymentMethod::Kredit, PaymentMethod::TukarTambah];
+
+        for ($i = 0; $i < 18; $i++) {
+            $vehicle = Vehicle::factory()->sold()->create();
+            SaleTransaction::factory()->create([
+                'vehicle_id' => $vehicle->id,
+                'deal_price' => 100_000_000,
+                'payment_method' => $methods[$i % 3],
+                'sold_at' => now()->subDays($i),
+            ]);
+        }
+
+        // Page 1 returns at most 15 items (not all 18), and 3 equal payment shares sum to exactly 100% (34+33+33).
+        $this->actingAs($this->owner)
+            ->get('/admin')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('transactions', 15)
+                ->where('transactionsPagination.currentPage', 1)
+                ->where('transactionsPagination.lastPage', 2)
+                ->where('transactionsPagination.total', 18)
+                ->where('periodLabel', 'Sepanjang Masa')
+                ->where('paymentBreakdown', function ($breakdown): bool {
+                    $items = is_array($breakdown) ? $breakdown : $breakdown->all();
+                    $pctSum = array_sum(array_column($items, 'pct'));
+
+                    return count($items) === 3 && $pctSum === 100;
+                })
+            );
+
+        // Page 2 returns the remaining 3 items.
+        $this->actingAs($this->owner)
+            ->get('/admin?page=2')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('transactions', 3)
+                ->where('transactionsPagination.currentPage', 2)
+            );
+    }
+
+    public function test_late_night_wib_transaction_matches_same_date_and_month_in_dashboard_and_csv(): void
+    {
+        $this->assertSame('Asia/Jakarta', config('app.timezone'));
+
+        $lateNightWib = Carbon::create(2026, 12, 31, 23, 30, 0, 'Asia/Jakarta');
+        $soldVehicle = Vehicle::factory()->sold()->create([
+            'sold_at' => $lateNightWib,
+        ]);
+
+        SaleTransaction::factory()->create([
+            'vehicle_id' => $soldVehicle->id,
+            'vehicle_label' => 'Toyota Innova Malam (2022)',
+            'buyer_name' => 'Pak Malam WIB',
+            'deal_price' => 310_000_000,
+            'payment_method' => PaymentMethod::Cash,
+            'sold_at' => $lateNightWib,
+        ]);
+
+        // Dashboard period filter 2026-12 includes the 23:30 WIB transaction with +07:00 ISO date 2026-12-31.
+        $this->actingAs($this->owner)
+            ->get('/admin?period=2026-12')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('period', '2026-12')
+                ->where('periodLabel', 'Desember 2026')
+                ->has('transactions', 1)
+                ->where('transactions.0.soldAt', fn (string $iso): bool => str_starts_with($iso, '2026-12-31T23:30:00+07:00'))
+            );
+
+        // CSV export for 2026-12 outputs the exact same WIB date 2026-12-31.
+        $csv = $this->actingAs($this->owner)
+            ->get('/admin/transactions/export?period=2026-12')
+            ->assertOk()
+            ->streamedContent();
+
+        $this->assertStringContainsString('2026-12-31,"Toyota Innova Malam (2022)"', $csv);
     }
 }

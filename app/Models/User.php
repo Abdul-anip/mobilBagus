@@ -69,4 +69,20 @@ class User extends Authenticatable
     {
         return $this->role === UserRole::Owner || $this->role === UserRole::Finance;
     }
+
+    /**
+     * Determine whether this user can edit or void sale transactions.
+     */
+    public function canManageTransactions(): bool
+    {
+        return $this->role === UserRole::Owner || $this->role === UserRole::Finance;
+    }
+
+    /**
+     * Determine whether this user can view sales revenue, deal prices, buyer phone, and export CSV.
+     */
+    public function canViewSalesSummary(): bool
+    {
+        return in_array($this->role, [UserRole::Owner, UserRole::Finance, UserRole::Sales], true);
+    }
 }
