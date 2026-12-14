@@ -85,7 +85,7 @@ export interface AdminSaleTransaction {
   brand: string;
   buyerName: string;
   buyerPhone: string | null;
-  dealPrice: number;
+  dealPrice: number | null;
   purchaseCost: number | null;
   reconditioningCost: number | null;
   netMargin: number | null;
@@ -105,10 +105,24 @@ export interface AdminDashboardKpis {
   activeLeadsCount: number;
   newLeadsCount: number;
   soldTransactionsCount: number;
-  totalRevenue: number;
+  totalRevenue: number | null;
   totalPurchaseCost: number | null;
   totalReconditioningCost: number | null;
   totalNetMargin: number | null;
+}
+
+export interface DashboardPagination {
+  currentPage: number;
+  lastPage: number;
+  perPage: number;
+  total: number;
+  prevPageUrl: string | null;
+  nextPageUrl: string | null;
+}
+
+export interface DashboardPeriodOption {
+  value: string;
+  label: string;
 }
 
 export interface PaymentBreakdownItem {
@@ -224,6 +238,7 @@ export interface AuthUser {
 export interface SharedFlash {
   success?: string | null;
   error?: string | null;
+  retryAfter?: number | null;
 }
 
 export interface SharedNavCounts {

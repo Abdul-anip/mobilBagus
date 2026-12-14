@@ -1,9 +1,10 @@
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   Lock,
@@ -12,29 +13,73 @@ import {
 } from 'lucide-react';
 import { Logo3D } from '../../components/shared/Logo3D';
 import { Button, Input } from '../../components/ui/primitives';
-import type { ShowroomSettings } from '../../types/showroom';
+import type { SharedFlash, ShowroomSettings } from '../../types/showroom';
 
 interface LoginPageProps {
   [key: string]: unknown;
   settings?: ShowroomSettings | null;
-  flash?: {
-    success?: string | null;
-    error?: string | null;
-  };
+  flash?: SharedFlash;
+}
+
+function formatCooldown(seconds: number): string {
+  if (seconds < 60) {
+    return `${seconds} detik`;
+  }
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return secs > 0 ? `${mins} menit ${secs} detik` : `${mins} menit`;
 }
 
 export default function AdminLoginPage() {
   const { props } = usePage<LoginPageProps>();
   const brandName = props.settings?.brandName ?? 'MOBILBAGUS';
   const [showPassword, setShowPassword] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState<number>(() =>
+    typeof props.flash?.retryAfter === 'number' && props.flash.retryAfter > 0
+      ? Math.ceil(props.flash.retryAfter)
+      : 0,
+  );
+  const [cooldownFinished, setCooldownFinished] = useState(false);
 
   const { data, setData, post, processing, errors, reset } = useForm({
     email: '',
     password: '',
+    remember: false,
   });
+
+  const isEmailRateLimitError = Boolean(errors.email && /terlalu banyak percobaan/i.test(errors.email));
+
+  useEffect(() => {
+    const incoming = props.flash?.retryAfter;
+    if (typeof incoming === 'number' && incoming > 0) {
+      setCooldownSeconds(Math.ceil(incoming));
+      setCooldownFinished(false);
+      reset('password');
+    }
+  }, [props.flash?.retryAfter, props.flash?.error, errors.email]);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownSeconds((prev) => {
+        if (prev <= 1) {
+          setCooldownFinished(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownSeconds > 0]);
+
+  const isLockedOut = cooldownSeconds > 0;
+  const showGenericFlashError =
+    Boolean(props.flash?.error) && !isLockedOut && !cooldownFinished && !props.flash?.retryAfter;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isLockedOut) return;
+    setCooldownFinished(false);
     post('/admin/login', {
       onError: () => reset('password'),
     });
@@ -76,13 +121,52 @@ export default function AdminLoginPage() {
               </p>
             </div>
 
-            {props.flash?.error && (
+            {isLockedOut && (
               <div
                 role="alert"
+                aria-live="polite"
+                className="mb-4 flex items-start gap-3 rounded-xl border border-amber-300/90 bg-amber-50/90 p-3.5 text-amber-950"
+              >
+                <span
+                  aria-hidden="true"
+                  className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700"
+                >
+                  <Clock className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 space-y-1">
+                  <p className="font-display text-xs font-bold text-amber-950">
+                    Terlalu Banyak Percobaan Masuk
+                  </p>
+                  <p className="text-xs leading-relaxed text-amber-900">
+                    Demi keamanan panel pemilik, akses dibatasi sementara. Silakan coba lagi dalam{' '}
+                    <strong className="font-semibold tabular-nums">{formatCooldown(cooldownSeconds)}</strong>.
+                  </p>
+                  <p className="text-[11px] leading-snug text-amber-800/90">
+                    Pastikan email dan kata sandi sudah benar sebelum mencoba kembali.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {!isLockedOut && cooldownFinished && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+              >
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                <span>Waktu tunggu selesai. Anda dapat mencoba masuk kembali sekarang.</span>
+              </div>
+            )}
+
+            {showGenericFlashError && (
+              <div
+                role="alert"
+                aria-live="polite"
                 className="mb-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-                <span>{props.flash.error}</span>
+                <span>{props.flash?.error}</span>
               </div>
             )}
 
@@ -116,12 +200,12 @@ export default function AdminLoginPage() {
                     value={data.email}
                     onChange={(e) => setData('email', e.target.value)}
                     placeholder="owner@mobilbaguspadang.com"
-                    aria-invalid={errors.email ? 'true' : undefined}
-                    aria-describedby={errors.email ? 'email-error' : undefined}
+                    aria-invalid={errors.email && !isEmailRateLimitError ? 'true' : undefined}
+                    aria-describedby={errors.email && !isEmailRateLimitError ? 'email-error' : undefined}
                     className="pl-9"
                   />
                 </div>
-                {errors.email && (
+                {errors.email && !isEmailRateLimitError && (
                   <p id="email-error" role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626]">
                     {errors.email}
                   </p>
@@ -170,14 +254,35 @@ export default function AdminLoginPage() {
                 )}
               </div>
 
-              <Button type="submit" size="lg" disabled={processing} className="mt-2 w-full">
-                {processing ? 'Memverifikasi…' : 'Masuk ke Panel Admin'}
+              <label className="flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer select-none">
+                <input
+                  id="remember"
+                  name="remember"
+                  type="checkbox"
+                  checked={data.remember}
+                  onChange={(e) => setData('remember', e.target.checked)}
+                  className="h-4 w-4 rounded border-zinc-300 accent-[#0D0D0F]"
+                />
+                <span>Ingat saya di perangkat ini</span>
+              </label>
+
+              <Button
+                type="submit"
+                size="lg"
+                disabled={processing || isLockedOut}
+                className="mt-2 w-full tabular-nums"
+              >
+                {processing
+                  ? 'Memverifikasi…'
+                  : isLockedOut
+                    ? `Coba Lagi dalam ${formatCooldown(cooldownSeconds)}…`
+                    : 'Masuk ke Panel Admin'}
               </Button>
             </form>
 
             <div className="mt-5 flex items-center gap-2 border-t border-zinc-100 pt-4 text-[11px] leading-snug text-zinc-500">
               <ShieldCheck className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
-              <span>Sesi disimpan otomatis di perangkat ini untuk akses cepat notifikasi admin.</span>
+              <span>Centang &ldquo;Ingat saya&rdquo; jika ingin sesi tetap aktif di perangkat ini.</span>
             </div>
           </div>
 

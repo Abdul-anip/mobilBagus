@@ -588,8 +588,9 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
           <form onSubmit={onSubmitTestDrive} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Lengkap *</label>
+                <label htmlFor="td-name">Nama Lengkap *</label>
                 <Input
+                  id="td-name"
                   required
                   value={testDriveForm.data.customer_name}
                   onChange={(e) => testDriveForm.setData('customer_name', e.target.value)}
@@ -597,14 +598,15 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   aria-invalid={testDriveForm.errors.customer_name ? 'true' : undefined}
                 />
                 {testDriveForm.errors.customer_name && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                     {testDriveForm.errors.customer_name}
                   </p>
                 )}
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">No. WhatsApp *</label>
+                <label htmlFor="td-phone">No. WhatsApp *</label>
                 <Input
+                  id="td-phone"
                   required
                   type="tel"
                   value={testDriveForm.data.phone}
@@ -613,7 +615,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   aria-invalid={testDriveForm.errors.phone ? 'true' : undefined}
                 />
                 {testDriveForm.errors.phone && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                     {testDriveForm.errors.phone}
                   </p>
                 )}
@@ -621,8 +623,9 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">Tanggal Kunjungan *</label>
+                <label htmlFor="td-visit-date">Tanggal Kunjungan *</label>
                 <Input
+                  id="td-visit-date"
                   required
                   type="date"
                   value={testDriveForm.data.visit_date}
@@ -630,14 +633,15 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   aria-invalid={testDriveForm.errors.visit_date ? 'true' : undefined}
                 />
                 {testDriveForm.errors.visit_date && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                     {testDriveForm.errors.visit_date}
                   </p>
                 )}
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">Jam Kunjungan *</label>
+                <label htmlFor="td-visit-time">Jam Kunjungan *</label>
                 <Select
+                  id="td-visit-time"
                   value={testDriveForm.data.visit_time}
                   onChange={(e) => testDriveForm.setData('visit_time', e.target.value)}
                   aria-invalid={testDriveForm.errors.visit_time ? 'true' : undefined}
@@ -648,15 +652,16 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   <option value="16:00 WIB">16:00 WIB</option>
                 </Select>
                 {testDriveForm.errors.visit_time && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                     {testDriveForm.errors.visit_time}
                   </p>
                 )}
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">Catatan Tambahan</label>
+              <label htmlFor="td-notes">Catatan Tambahan</label>
               <Textarea
+                id="td-notes"
                 rows={2}
                 value={testDriveForm.data.notes}
                 onChange={(e) => testDriveForm.setData('notes', e.target.value)}
@@ -664,7 +669,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 aria-invalid={testDriveForm.errors.notes ? 'true' : undefined}
               />
               {testDriveForm.errors.notes && (
-                <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {testDriveForm.errors.notes}
                 </p>
               )}
@@ -695,8 +700,9 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
           <form onSubmit={onSubmitNego} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Lengkap *</label>
+                <label htmlFor="nego-name">Nama Lengkap *</label>
                 <Input
+                  id="nego-name"
                   required
                   value={negoForm.data.customer_name}
                   onChange={(e) => negoForm.setData('customer_name', e.target.value)}
@@ -704,14 +710,15 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   aria-invalid={negoForm.errors.customer_name ? 'true' : undefined}
                 />
                 {negoForm.errors.customer_name && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                     {negoForm.errors.customer_name}
                   </p>
                 )}
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">No. WhatsApp *</label>
+                <label htmlFor="nego-phone">No. WhatsApp *</label>
                 <Input
+                  id="nego-phone"
                   required
                   type="tel"
                   value={negoForm.data.phone}
@@ -720,15 +727,16 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   aria-invalid={negoForm.errors.phone ? 'true' : undefined}
                 />
                 {negoForm.errors.phone && (
-                  <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                     {negoForm.errors.phone}
                   </p>
                 )}
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">Harga Penawaran (Rp) *</label>
+              <label htmlFor="nego-offer">Harga Penawaran (Rp) *</label>
               <RupiahInput
+                id="nego-offer"
                 required
                 value={negoForm.data.offer_price}
                 onValueChange={(val) => negoForm.setData('offer_price', val === null ? '' : String(val))}
@@ -736,14 +744,15 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 aria-invalid={negoForm.errors.offer_price ? 'true' : undefined}
               />
               {negoForm.errors.offer_price && (
-                <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {negoForm.errors.offer_price}
                 </p>
               )}
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-700">Rencana Pembayaran / Catatan</label>
+              <label htmlFor="nego-notes">Rencana Pembayaran / Catatan</label>
               <Textarea
+                id="nego-notes"
                 rows={2}
                 value={negoForm.data.notes}
                 onChange={(e) => negoForm.setData('notes', e.target.value)}
@@ -751,7 +760,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 aria-invalid={negoForm.errors.notes ? 'true' : undefined}
               />
               {negoForm.errors.notes && (
-                <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {negoForm.errors.notes}
                 </p>
               )}

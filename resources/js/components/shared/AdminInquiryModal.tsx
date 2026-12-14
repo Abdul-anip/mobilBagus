@@ -72,8 +72,9 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Anda *</label>
+            <label htmlFor="inquiry-name">Nama Anda *</label>
             <Input
+              id="inquiry-name"
               required
               value={data.customer_name}
               onChange={(e) => setData('customer_name', e.target.value)}
@@ -81,14 +82,15 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
               aria-invalid={errors.customer_name ? 'true' : undefined}
             />
             {errors.customer_name && (
-              <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+              <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                 {errors.customer_name}
               </p>
             )}
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-700">No. WhatsApp Anda *</label>
+            <label htmlFor="inquiry-phone">No. WhatsApp Anda *</label>
             <Input
+              id="inquiry-phone"
               required
               type="tel"
               value={data.phone}
@@ -97,7 +99,7 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
               aria-invalid={errors.phone ? 'true' : undefined}
             />
             {errors.phone && (
-              <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+              <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                 {errors.phone}
               </p>
             )}
@@ -105,8 +107,9 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-700">Pesan untuk Admin *</label>
+          <label htmlFor="inquiry-notes">Pesan untuk Admin *</label>
           <Textarea
+            id="inquiry-notes"
             required
             rows={4}
             value={data.notes}
@@ -115,7 +118,7 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
             aria-invalid={errors.notes ? 'true' : undefined}
           />
           {errors.notes && (
-            <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626]">
+            <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
               {errors.notes}
             </p>
           )}

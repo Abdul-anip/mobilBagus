@@ -86,6 +86,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
           <nav aria-label="Navigasi Utama" className="flex items-center gap-1">
             <Link
               href="/"
+              prefetch
               aria-current={isCatalogActive ? 'page' : undefined}
               className={cn(
                 'relative inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
@@ -105,6 +106,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
 
             <Link
               href="/terjual"
+              prefetch
               aria-current={isSoldActive ? 'page' : undefined}
               className={cn(
                 'relative inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
@@ -192,6 +194,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-1 max-[360px]:gap-0.5">
             <Link
               href="/"
+              prefetch
               aria-label="Katalog Mobil"
               aria-current={isCatalogActive ? 'page' : undefined}
               className={cn(
@@ -221,6 +224,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
 
             <Link
               href="/terjual"
+              prefetch
               aria-label="Unit Terjual"
               aria-current={isSoldActive ? 'page' : undefined}
               className={cn(

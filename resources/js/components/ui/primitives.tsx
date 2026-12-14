@@ -49,7 +49,7 @@ export function Button({
 }
 
 const FIELD_SURFACE_CLASS =
-  'w-full rounded-xl border border-zinc-300/95 bg-[#F4F5F7] text-base sm:text-sm font-medium leading-snug tracking-[-0.01em] text-[#111827] shadow-[inset_0_1px_2px_rgba(13,13,15,0.04)] placeholder:text-[13px] placeholder:font-normal placeholder:tracking-[-0.005em] placeholder:text-zinc-400/95 transition-[border-color,background-color,box-shadow] duration-150 hover:border-zinc-400 hover:bg-[#EFEFF2] focus:border-[#0D0D0F] focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-[#0D0D0F]/14 focus:shadow-none aria-[invalid=true]:border-red-500 aria-[invalid=true]:bg-red-50/40 aria-[invalid=true]:focus:border-red-600 aria-[invalid=true]:focus:ring-red-500/18 disabled:cursor-not-allowed disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 disabled:shadow-none dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)] dark:placeholder:text-zinc-500 dark:hover:border-zinc-600 dark:hover:bg-zinc-900/90 dark:focus:border-zinc-300 dark:focus:bg-zinc-900 dark:focus:ring-white/16 dark:aria-[invalid=true]:border-red-500 dark:aria-[invalid=true]:bg-red-950/30 dark:disabled:border-zinc-800 dark:disabled:bg-zinc-900/50 dark:disabled:text-zinc-500';
+  'w-full rounded-xl border border-zinc-300/95 bg-[#F4F5F7] text-sm font-medium leading-snug tracking-[-0.01em] text-[#111827] shadow-[inset_0_1px_2px_rgba(13,13,15,0.04)] placeholder:text-[13px] placeholder:font-normal placeholder:tracking-[-0.005em] placeholder:text-zinc-400/95 transition-[border-color,background-color,box-shadow] duration-150 hover:border-zinc-400 hover:bg-[#EFEFF2] focus:border-[#0D0D0F] focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-[#0D0D0F]/14 focus:shadow-none aria-[invalid=true]:border-red-500 aria-[invalid=true]:bg-red-50/40 aria-[invalid=true]:focus:border-red-600 aria-[invalid=true]:focus:ring-red-500/18 disabled:cursor-not-allowed disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 disabled:shadow-none dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)] dark:placeholder:text-zinc-500 dark:hover:border-zinc-600 dark:hover:bg-zinc-900/90 dark:focus:border-zinc-300 dark:focus:bg-zinc-900 dark:focus:ring-white/16 dark:aria-[invalid=true]:border-red-500 dark:aria-[invalid=true]:bg-red-950/30 dark:disabled:border-zinc-800 dark:disabled:bg-zinc-900/50 dark:disabled:text-zinc-500';
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, type, ...props }, ref) => (
@@ -97,13 +97,20 @@ export const RupiahInput = React.forwardRef<HTMLInputElement, RupiahInputProps>(
 );
 RupiahInput.displayName = 'RupiahInput';
 
-export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
-  ({ className, ...props }, ref) => (
+export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'size'> {
+  size?: 'sm' | 'md';
+}
+
+export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
+  ({ className, size = 'md', ...props }, ref) => (
     <select
       ref={ref}
       className={cn(
         FIELD_SURFACE_CLASS,
-        'h-11 sm:h-10 pl-3 pr-8 text-[13px] sm:text-[13px] font-medium tracking-[-0.01em] truncate appearance-none select-chevron cursor-pointer',
+        'truncate appearance-none select-chevron cursor-pointer',
+        size === 'sm'
+          ? 'h-8 rounded-lg pl-2.5 pr-7 text-xs select-chevron-sm'
+          : 'h-11 sm:h-10 pl-3.5 pr-9',
         className,
       )}
       {...props}

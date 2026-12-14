@@ -133,6 +133,7 @@ export function VehicleFormModal({
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const photoEntriesRef = useRef<PhotoEntry[]>([]);
+  const statusManuallyChangedRef = useRef(false);
 
   const form = useForm<VehicleFormValues>({ defaultValues: DEFAULT_FORM_VALUES });
 
@@ -158,6 +159,7 @@ export function VehicleFormModal({
 
     setWizardStep(1);
     setSubmitting(false);
+    statusManuallyChangedRef.current = false;
 
     if (vehicle) {
       setPhotoEntries(
@@ -339,7 +341,17 @@ export function VehicleFormModal({
           objectUrl,
         };
       });
+      const hadNoPhotos = photoEntriesRef.current.length === 0;
       setPhotoEntries((prev) => [...prev, ...newEntries].slice(0, MAX_VEHICLE_PHOTOS));
+      if (
+        !vehicle &&
+        hadNoPhotos &&
+        newEntries.length > 0 &&
+        !statusManuallyChangedRef.current &&
+        form.getValues('status') === 'COMING_SOON'
+      ) {
+        form.setValue('status', 'READY');
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memproses foto.');
     } finally {
@@ -348,11 +360,20 @@ export function VehicleFormModal({
   };
 
   const handleRemovePhoto = (idx: number) => {
+    const remainingCount = photoEntriesRef.current.length - 1;
     setPhotoEntries((prev) => {
       const target = prev[idx];
       if (target?.objectUrl) URL.revokeObjectURL(target.objectUrl);
       return prev.filter((_, i) => i !== idx);
     });
+    if (
+      !vehicle &&
+      remainingCount <= 0 &&
+      !statusManuallyChangedRef.current &&
+      form.getValues('status') === 'READY'
+    ) {
+      form.setValue('status', 'COMING_SOON');
+    }
   };
 
   const handleSetPrimaryPhoto = (idx: number) => {
@@ -587,7 +608,7 @@ export function VehicleFormModal({
           <div className="space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="veh-brand" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-brand">
                   Merek *
                 </label>
                 <Input
@@ -597,7 +618,7 @@ export function VehicleFormModal({
                 />
               </div>
               <div>
-                <label htmlFor="veh-model" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-model">
                   Model / Tipe *
                 </label>
                 <Input
@@ -610,7 +631,7 @@ export function VehicleFormModal({
 
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label htmlFor="veh-year" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-year">
                   Tahun *
                 </label>
                 <Input
@@ -624,7 +645,7 @@ export function VehicleFormModal({
                 />
               </div>
               <div>
-                <label htmlFor="veh-plate-code" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-plate-code">
                   Nomor Plat *
                 </label>
                 <Input
@@ -634,7 +655,7 @@ export function VehicleFormModal({
                 />
               </div>
               <div>
-                <label htmlFor="veh-mileage" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-mileage">
                   Kilometer (km)
                 </label>
                 <Input
@@ -650,10 +671,10 @@ export function VehicleFormModal({
 
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label htmlFor="veh-transmission" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-transmission">
                   Transmisi *
                 </label>
-                <Select id="veh-transmission" {...form.register('transmission', { required: true })}>
+                <Select id="veh-transmission" required {...form.register('transmission', { required: true })}>
                   <option value="" disabled>
                     Pilih transmisi…
                   </option>
@@ -662,10 +683,10 @@ export function VehicleFormModal({
                 </Select>
               </div>
               <div>
-                <label htmlFor="veh-tax" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-tax">
                   Status Pajak *
                 </label>
-                <Select id="veh-tax" {...form.register('taxStatus', { required: true })}>
+                <Select id="veh-tax" required {...form.register('taxStatus', { required: true })}>
                   <option value="" disabled>
                     Pilih pajak…
                   </option>
@@ -674,10 +695,17 @@ export function VehicleFormModal({
                 </Select>
               </div>
               <div>
-                <label htmlFor="veh-status" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-status">
                   Status
                 </label>
-                <Select id="veh-status" {...form.register('status')}>
+                <Select
+                  id="veh-status"
+                  {...form.register('status', {
+                    onChange: () => {
+                      statusManuallyChangedRef.current = true;
+                    },
+                  })}
+                >
                   <option value="READY">Ready</option>
                   <option value="COMING_SOON">Coming Soon</option>
                   <option value="BOOKED">Booked</option>
@@ -761,10 +789,10 @@ export function VehicleFormModal({
           <div className="space-y-3.5">
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label htmlFor="veh-body-type" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-body-type">
                   Tipe Bodi *
                 </label>
-                <Select id="veh-body-type" {...form.register('bodyType', { required: true })}>
+                <Select id="veh-body-type" required {...form.register('bodyType', { required: true })}>
                   <option value="" disabled>
                     Pilih tipe bodi…
                   </option>
@@ -775,10 +803,10 @@ export function VehicleFormModal({
                 </Select>
               </div>
               <div>
-                <label htmlFor="veh-fuel-type" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-fuel-type">
                   Bahan Bakar *
                 </label>
-                <Select id="veh-fuel-type" {...form.register('fuelType', { required: true })}>
+                <Select id="veh-fuel-type" required {...form.register('fuelType', { required: true })}>
                   <option value="" disabled>
                     Pilih bahan bakar…
                   </option>
@@ -791,7 +819,7 @@ export function VehicleFormModal({
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label htmlFor="veh-variant" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-variant">
                   Varian
                 </label>
                 <Input
@@ -801,7 +829,7 @@ export function VehicleFormModal({
                 />
               </div>
               <div>
-                <label htmlFor="veh-color" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-color">
                   Warna
                 </label>
                 <Input
@@ -814,7 +842,7 @@ export function VehicleFormModal({
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label htmlFor="veh-plate-region" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-plate-region">
                   Wilayah Plat
                 </label>
                 <Input
@@ -824,7 +852,7 @@ export function VehicleFormModal({
                 />
               </div>
               <div>
-                <label htmlFor="veh-tax-expiry" className="mb-1 block text-xs font-medium">
+                <label htmlFor="veh-tax-expiry">
                   Jatuh Tempo Pajak
                 </label>
                 <Input
@@ -845,7 +873,7 @@ export function VehicleFormModal({
             </label>
 
             <div>
-              <label htmlFor="veh-highlights" className="mb-1 block text-xs font-medium">
+              <label htmlFor="veh-highlights">
                 Keunggulan / Highlights (1 per baris, maks. 10)
               </label>
               <Textarea
@@ -857,7 +885,7 @@ export function VehicleFormModal({
             </div>
 
             <div>
-              <label htmlFor="veh-description" className="mb-1 block text-xs font-medium">
+              <label htmlFor="veh-description">
                 Deskripsi Katalog
               </label>
               <Textarea
@@ -874,8 +902,9 @@ export function VehicleFormModal({
         {wizardStep === 3 && (
           <div className="space-y-4">
             <div>
-              <label className="mb-1 block text-xs font-medium">Harga Jual Cash (Rp) *</label>
+              <label htmlFor="veh-price-cash">Harga Jual Cash (Rp) *</label>
               <RupiahInput
+                id="veh-price-cash"
                 required
                 value={watchedPrice ?? ''}
                 onValueChange={(val) => form.setValue('priceCash', val, { shouldDirty: true })}
@@ -890,16 +919,18 @@ export function VehicleFormModal({
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="mb-1 block text-xs font-medium">HPP / Harga Beli (Rp)</label>
+                    <label htmlFor="veh-purchase-cost">HPP / Harga Beli (Rp)</label>
                     <RupiahInput
+                      id="veh-purchase-cost"
                       value={watchedCost ?? ''}
                       onValueChange={(val) => form.setValue('purchaseCost', val, { shouldDirty: true })}
                       placeholder="192.000.000"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium">Biaya Rekondisi (Rp)</label>
+                    <label htmlFor="veh-recon-cost">Biaya Rekondisi (Rp)</label>
                     <RupiahInput
+                      id="veh-recon-cost"
                       value={watchedRecon ?? ''}
                       onValueChange={(val) =>
                         form.setValue('reconditioningCost', val, { shouldDirty: true })
@@ -942,8 +973,9 @@ export function VehicleFormModal({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block text-xs font-medium">DP Minimal (Rp)</label>
+                  <label htmlFor="veh-credit-dp">DP Minimal (Rp)</label>
                   <RupiahInput
+                    id="veh-credit-dp"
                     value={form.watch('creditMinDp')}
                     onValueChange={(val) =>
                       form.setValue('creditMinDp', val === null ? '' : String(val), { shouldDirty: true })
@@ -952,8 +984,9 @@ export function VehicleFormModal({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Angsuran / Bln (Rp)</label>
+                  <label htmlFor="veh-credit-installment">Angsuran / Bln (Rp)</label>
                   <RupiahInput
+                    id="veh-credit-installment"
                     value={form.watch('creditInstallment')}
                     onValueChange={(val) =>
                       form.setValue('creditInstallment', val === null ? '' : String(val), {
@@ -966,8 +999,8 @@ export function VehicleFormModal({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Tenor (Bulan)</label>
-                  <Select {...form.register('creditTenor')}>
+                  <label htmlFor="veh-credit-tenor">Tenor (Bulan)</label>
+                  <Select id="veh-credit-tenor" {...form.register('creditTenor')}>
                     <option value="24">24 Bulan (2 Thn)</option>
                     <option value="36">36 Bulan (3 Thn)</option>
                     <option value="48">48 Bulan (4 Thn)</option>
@@ -975,8 +1008,8 @@ export function VehicleFormModal({
                   </Select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Jenis Asuransi</label>
-                  <Select {...form.register('creditInsurance')}>
+                  <label htmlFor="veh-credit-insurance">Jenis Asuransi</label>
+                  <Select id="veh-credit-insurance" {...form.register('creditInsurance')}>
                     <option value="Kombinasi">Kombinasi</option>
                     <option value="All Risk">All Risk</option>
                     <option value="TLO">TLO</option>
@@ -1051,7 +1084,7 @@ export function VehicleFormModal({
                       value={item.notes}
                       onChange={(e) => updateChecklistItem(idx, { notes: e.target.value })}
                       placeholder={`Catatan singkat ${item.label.toLowerCase()} (opsional)…`}
-                      className="mt-2 h-8 text-xs"
+                      className="mt-2 h-9"
                     />
                   )}
                 </div>
@@ -1242,31 +1275,32 @@ export function VehicleSaleModal({
         <form onSubmit={handleConfirmSale} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="sale-buyer-name" className="mb-1 block text-xs font-medium">
+              <label htmlFor="sale-buyer-name">
                 Nama Pembeli *
               </label>
               <Input
                 id="sale-buyer-name"
                 required
+                aria-invalid={saleForm.errors.buyer_name ? 'true' : undefined}
                 value={saleForm.data.buyer_name}
                 onChange={(e) => saleForm.setData('buyer_name', e.target.value)}
                 placeholder="Bapak Zulfikar"
               />
               {saleForm.errors.buyer_name && (
-                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {saleForm.errors.buyer_name}
                 </p>
               )}
             </div>
             <div>
-              <label htmlFor="sale-buyer-phone" className="mb-1 block text-xs font-medium">
+              <label htmlFor="sale-buyer-phone">
                 No. WhatsApp Pembeli *
               </label>
               <Input
                 id="sale-buyer-phone"
                 type="tel"
                 required
-                aria-invalid={Boolean(saleForm.errors.buyer_phone)}
+                aria-invalid={saleForm.errors.buyer_phone ? 'true' : undefined}
                 value={saleForm.data.buyer_phone}
                 onChange={(e) => {
                   saleForm.setData('buyer_phone', e.target.value);
@@ -1275,7 +1309,7 @@ export function VehicleSaleModal({
                 placeholder="0812-xxxx-xxxx"
               />
               {saleForm.errors.buyer_phone && (
-                <p role="alert" className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {saleForm.errors.buyer_phone}
                 </p>
               )}
@@ -1283,28 +1317,30 @@ export function VehicleSaleModal({
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="sale-deal-price" className="mb-1 block text-xs font-medium">
+              <label htmlFor="sale-deal-price">
                 Harga Deal Final (Rp) *
               </label>
               <RupiahInput
                 id="sale-deal-price"
                 required
+                aria-invalid={saleForm.errors.deal_price ? 'true' : undefined}
                 value={saleForm.data.deal_price || ''}
                 onValueChange={(val) => saleForm.setData('deal_price', val ?? 0)}
                 placeholder="215.000.000"
               />
               {saleForm.errors.deal_price && (
-                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {saleForm.errors.deal_price}
                 </p>
               )}
             </div>
             <div>
-              <label htmlFor="sale-payment-method" className="mb-1 block text-xs font-medium">
+              <label htmlFor="sale-payment-method">
                 Metode Pembayaran
               </label>
               <Select
                 id="sale-payment-method"
+                aria-invalid={saleForm.errors.payment_method ? 'true' : undefined}
                 value={saleForm.data.payment_method}
                 onChange={(e) => saleForm.setData('payment_method', e.target.value as PaymentMethod)}
               >
@@ -1313,7 +1349,7 @@ export function VehicleSaleModal({
                 <option value="Tukar Tambah">Tukar Tambah</option>
               </Select>
               {saleForm.errors.payment_method && (
-                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {saleForm.errors.payment_method}
                 </p>
               )}
@@ -1321,7 +1357,7 @@ export function VehicleSaleModal({
           </div>
           {saleForm.data.payment_method === 'Kredit' && (
             <div>
-              <label htmlFor="sale-leasing" className="mb-1 block text-xs font-medium">
+              <label htmlFor="sale-leasing">
                 Partner Leasing
               </label>
               <Select
@@ -1361,7 +1397,7 @@ export function VehicleSaleModal({
             </div>
           ) : null}
           <div>
-            <label htmlFor="sale-buyer-quote" className="mb-1 block text-xs font-medium">
+            <label htmlFor="sale-buyer-quote">
               Kutipan Testimoni (Untuk Galeri Sold)
             </label>
             <Textarea
@@ -1413,7 +1449,7 @@ export function TransactionEditModal({
     editForm.setData({
       buyer_name: transaction.buyerName,
       buyer_phone: transaction.buyerPhone ?? '',
-      deal_price: transaction.dealPrice,
+      deal_price: transaction.dealPrice ?? 0,
       payment_method: transaction.paymentMethod,
       leasing_partner: transaction.leasingPartner ?? 'BCA Finance',
       buyer_quote: transaction.buyerQuote ?? '',
@@ -1492,30 +1528,32 @@ export function TransactionEditModal({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="tx-edit-buyer-name" className="mb-1 block text-xs font-medium">
+              <label htmlFor="tx-edit-buyer-name">
                 Nama Pembeli *
               </label>
               <Input
                 id="tx-edit-buyer-name"
                 required
+                aria-invalid={editForm.errors.buyer_name ? 'true' : undefined}
                 value={editForm.data.buyer_name}
                 onChange={(e) => editForm.setData('buyer_name', e.target.value)}
+                placeholder="Bapak Zulfikar"
               />
               {editForm.errors.buyer_name && (
-                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {editForm.errors.buyer_name}
                 </p>
               )}
             </div>
             <div>
-              <label htmlFor="tx-edit-buyer-phone" className="mb-1 block text-xs font-medium">
+              <label htmlFor="tx-edit-buyer-phone">
                 No. WhatsApp Pembeli *
               </label>
               <Input
                 id="tx-edit-buyer-phone"
                 type="tel"
                 required
-                aria-invalid={Boolean(editForm.errors.buyer_phone)}
+                aria-invalid={editForm.errors.buyer_phone ? 'true' : undefined}
                 value={editForm.data.buyer_phone}
                 onChange={(e) => {
                   editForm.setData('buyer_phone', e.target.value);
@@ -1524,7 +1562,7 @@ export function TransactionEditModal({
                 placeholder="0812-xxxx-xxxx"
               />
               {editForm.errors.buyer_phone && (
-                <p role="alert" className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {editForm.errors.buyer_phone}
                 </p>
               )}
@@ -1533,24 +1571,25 @@ export function TransactionEditModal({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="tx-edit-deal-price" className="mb-1 block text-xs font-medium">
+              <label htmlFor="tx-edit-deal-price">
                 Harga Deal Final (Rp) *
               </label>
               <RupiahInput
                 id="tx-edit-deal-price"
                 required
+                aria-invalid={editForm.errors.deal_price ? 'true' : undefined}
                 value={editForm.data.deal_price || ''}
                 onValueChange={(val) => editForm.setData('deal_price', val ?? 0)}
                 placeholder="215.000.000"
               />
               {editForm.errors.deal_price && (
-                <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                   {editForm.errors.deal_price}
                 </p>
               )}
             </div>
             <div>
-              <label htmlFor="tx-edit-payment-method" className="mb-1 block text-xs font-medium">
+              <label htmlFor="tx-edit-payment-method">
                 Metode Pembayaran
               </label>
               <Select
@@ -1567,7 +1606,7 @@ export function TransactionEditModal({
 
           {editForm.data.payment_method === 'Kredit' && (
             <div>
-              <label htmlFor="tx-edit-leasing" className="mb-1 block text-xs font-medium">
+              <label htmlFor="tx-edit-leasing">
                 Partner Leasing
               </label>
               <Select
@@ -1611,7 +1650,7 @@ export function TransactionEditModal({
           ) : null}
 
           <div>
-            <label htmlFor="tx-edit-quote" className="mb-1 block text-xs font-medium">
+            <label htmlFor="tx-edit-quote">
               Kutipan Testimoni Pembeli
             </label>
             <Textarea
@@ -1713,7 +1752,7 @@ export function RevertSoldModal({
           </div>
 
           <div>
-            <label htmlFor="revert-void-reason" className="mb-1 block text-xs font-medium">
+            <label htmlFor="revert-void-reason">
               Alasan Pembatalan SOLD (Wajib untuk Audit) *
             </label>
             <Textarea
@@ -1722,12 +1761,13 @@ export function RevertSoldModal({
               required
               minLength={3}
               maxLength={500}
+              aria-invalid={revertForm.errors.void_reason ? 'true' : undefined}
               value={revertForm.data.void_reason}
               onChange={(e) => revertForm.setData('void_reason', e.target.value)}
               placeholder="Tulis alasan pembatalan transaksi…"
             />
             {revertForm.errors.void_reason && (
-              <p className="mt-1 text-[11px] font-medium text-[#DC2626] dark:text-red-400">
+              <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
                 {revertForm.errors.void_reason}
               </p>
             )}

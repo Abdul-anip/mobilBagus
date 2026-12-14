@@ -6,6 +6,8 @@ import {
   BellOff,
   BellRing,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   LogOut,
   Moon,
@@ -154,6 +156,11 @@ export function AdminSettingsPage({
     password: '',
     password_confirmation: '',
   });
+  const [showPasswords, setShowPasswords] = useState({
+    current: false,
+    next: false,
+    confirm: false,
+  });
 
   useEffect(() => {
     settingsForm.setData(toSettingsPayload(settings));
@@ -177,6 +184,7 @@ export function AdminSettingsPage({
     } else if (section === 'password') {
       passwordForm.clearErrors();
       passwordForm.reset();
+      setShowPasswords({ current: false, next: false, confirm: false });
     } else if (section === 'notifications') {
       setNotifStatus(getNotificationStatus());
       void getCurrentPushEndpoint().then((endpoint) => {
@@ -437,7 +445,7 @@ export function AdminSettingsPage({
         >
           <form onSubmit={handleSaveSettings} className="space-y-4">
             <div>
-              <label htmlFor="settings-brand" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-brand">
                 Nama Brand
               </label>
               <Input
@@ -445,15 +453,19 @@ export function AdminSettingsPage({
                 name="brand_name"
                 autoComplete="off"
                 required
+                aria-invalid={settingsForm.errors.brand_name ? 'true' : undefined}
                 value={settingsForm.data.brand_name}
                 onChange={(e) => settingsForm.setData('brand_name', e.target.value)}
+                placeholder="MOBILBAGUS"
               />
               {settingsForm.errors.brand_name && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.brand_name}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.brand_name}
+                </p>
               )}
             </div>
             <div>
-              <label htmlFor="settings-pic" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-pic">
                 Nama PIC Utama
               </label>
               <Input
@@ -461,15 +473,19 @@ export function AdminSettingsPage({
                 name="pic_name"
                 autoComplete="off"
                 required
+                aria-invalid={settingsForm.errors.pic_name ? 'true' : undefined}
                 value={settingsForm.data.pic_name}
                 onChange={(e) => settingsForm.setData('pic_name', e.target.value)}
+                placeholder="Putra"
               />
               {settingsForm.errors.pic_name && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.pic_name}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.pic_name}
+                </p>
               )}
             </div>
             <div>
-              <label htmlFor="settings-address" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-address">
                 Alamat Showroom
               </label>
               <Input
@@ -477,15 +493,19 @@ export function AdminSettingsPage({
                 name="address"
                 autoComplete="off"
                 required
+                aria-invalid={settingsForm.errors.address ? 'true' : undefined}
                 value={settingsForm.data.address}
                 onChange={(e) => settingsForm.setData('address', e.target.value)}
+                placeholder="Jl. Belanti Raya No. 5, Padang"
               />
               {settingsForm.errors.address && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.address}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.address}
+                </p>
               )}
             </div>
             <div>
-              <label htmlFor="settings-hours" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-hours">
                 Jam Operasional
               </label>
               <Input
@@ -493,11 +513,15 @@ export function AdminSettingsPage({
                 name="operating_hours"
                 autoComplete="off"
                 required
+                aria-invalid={settingsForm.errors.operating_hours ? 'true' : undefined}
                 value={settingsForm.data.operating_hours}
                 onChange={(e) => settingsForm.setData('operating_hours', e.target.value)}
+                placeholder="Senin–Minggu, 09.00–18.00 WIB"
               />
               {settingsForm.errors.operating_hours && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.operating_hours}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.operating_hours}
+                </p>
               )}
             </div>
             <div className="flex justify-end gap-2 pt-3">
@@ -521,7 +545,7 @@ export function AdminSettingsPage({
         >
           <form onSubmit={handleSaveSettings} className="space-y-4">
             <div>
-              <label htmlFor="settings-wa-number" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-wa-number">
                 Nomor WA Sistem (Format 62…)
               </label>
               <Input
@@ -532,6 +556,7 @@ export function AdminSettingsPage({
                 autoComplete="off"
                 spellCheck={false}
                 required
+                aria-invalid={settingsForm.errors.whatsapp_number ? 'true' : undefined}
                 value={settingsForm.data.whatsapp_number}
                 onChange={(e) => settingsForm.setData('whatsapp_number', e.target.value)}
                 placeholder="628126718086"
@@ -540,11 +565,13 @@ export function AdminSettingsPage({
                 Format angka 62 tanpa spasi untuk link tindak lanjut WA.
               </p>
               {settingsForm.errors.whatsapp_number && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.whatsapp_number}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.whatsapp_number}
+                </p>
               )}
             </div>
             <div>
-              <label htmlFor="settings-wa-display" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-wa-display">
                 Tampilan Nomor WA (Footer)
               </label>
               <Input
@@ -554,6 +581,7 @@ export function AdminSettingsPage({
                 autoComplete="off"
                 spellCheck={false}
                 required
+                aria-invalid={settingsForm.errors.whatsapp_display ? 'true' : undefined}
                 value={settingsForm.data.whatsapp_display}
                 onChange={(e) => settingsForm.setData('whatsapp_display', e.target.value)}
                 placeholder="0812-6718-086"
@@ -562,11 +590,13 @@ export function AdminSettingsPage({
                 Format rapi yang ditampilkan kepada pengunjung di footer web.
               </p>
               {settingsForm.errors.whatsapp_display && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.whatsapp_display}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.whatsapp_display}
+                </p>
               )}
             </div>
             <div>
-              <label htmlFor="settings-maps" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-maps">
                 Link Google Maps
               </label>
               <Input
@@ -576,12 +606,15 @@ export function AdminSettingsPage({
                 autoComplete="off"
                 spellCheck={false}
                 required
+                aria-invalid={settingsForm.errors.maps_url ? 'true' : undefined}
                 value={settingsForm.data.maps_url}
                 onChange={(e) => settingsForm.setData('maps_url', e.target.value)}
                 placeholder="https://maps.google.com/…"
               />
               {settingsForm.errors.maps_url && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.maps_url}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.maps_url}
+                </p>
               )}
             </div>
             <div className="flex justify-end gap-2 pt-3">
@@ -605,7 +638,7 @@ export function AdminSettingsPage({
         >
           <form onSubmit={handleSaveSettings} className="space-y-4">
             <div>
-              <label htmlFor="settings-ig" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-ig">
                 Instagram Handle
               </label>
               <Input
@@ -614,16 +647,19 @@ export function AdminSettingsPage({
                 autoComplete="off"
                 spellCheck={false}
                 required
+                aria-invalid={settingsForm.errors.instagram_handle ? 'true' : undefined}
                 value={settingsForm.data.instagram_handle}
                 onChange={(e) => settingsForm.setData('instagram_handle', e.target.value)}
                 placeholder="@mobilbaguspadang"
               />
               {settingsForm.errors.instagram_handle && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.instagram_handle}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.instagram_handle}
+                </p>
               )}
             </div>
             <div>
-              <label htmlFor="settings-tiktok" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-tiktok">
                 TikTok Handle
               </label>
               <Input
@@ -632,12 +668,15 @@ export function AdminSettingsPage({
                 autoComplete="off"
                 spellCheck={false}
                 required
+                aria-invalid={settingsForm.errors.tiktok_handle ? 'true' : undefined}
                 value={settingsForm.data.tiktok_handle}
                 onChange={(e) => settingsForm.setData('tiktok_handle', e.target.value)}
                 placeholder="@mobilbagus01"
               />
               {settingsForm.errors.tiktok_handle && (
-                <p className="mt-1 text-[11px] text-red-600">{settingsForm.errors.tiktok_handle}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {settingsForm.errors.tiktok_handle}
+                </p>
               )}
             </div>
             <div className="flex justify-end gap-2 pt-3">
@@ -726,61 +765,113 @@ export function AdminSettingsPage({
           open={activeSection === 'password'}
           onClose={() => setActiveSection(null)}
           title="Ganti Password Admin"
-          subtitle="Minimal 8 karakter untuk menjaga keamanan panel pemilik"
+          subtitle="Minimal 12 karakter untuk menjaga keamanan panel pemilik"
         >
           <form onSubmit={handleSavePassword} className="space-y-4">
             <div>
-              <label htmlFor="settings-current-password" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-current-password">
                 Password Saat Ini
               </label>
-              <Input
-                id="settings-current-password"
-                name="current_password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={passwordForm.data.current_password}
-                onChange={(e) => passwordForm.setData('current_password', e.target.value)}
-                placeholder="Masukkan password saat ini…"
-              />
+              <div className="relative">
+                <Input
+                  id="settings-current-password"
+                  name="current_password"
+                  type={showPasswords.current ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  aria-invalid={passwordForm.errors.current_password ? 'true' : undefined}
+                  value={passwordForm.data.current_password}
+                  onChange={(e) => passwordForm.setData('current_password', e.target.value)}
+                  placeholder="Masukkan password saat ini…"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPasswords((prev) => ({ ...prev, current: !prev.current }))}
+                  aria-label={showPasswords.current ? 'Sembunyikan password saat ini' : 'Lihat password saat ini'}
+                  className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  {showPasswords.current ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
               {passwordForm.errors.current_password && (
-                <p className="mt-1 text-[11px] text-red-600">{passwordForm.errors.current_password}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {passwordForm.errors.current_password}
+                </p>
               )}
             </div>
             <div>
-              <label htmlFor="settings-new-password" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-new-password">
                 Password Baru
               </label>
-              <Input
-                id="settings-new-password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={passwordForm.data.password}
-                onChange={(e) => passwordForm.setData('password', e.target.value)}
-                placeholder="Minimal 8 karakter…"
-              />
+              <div className="relative">
+                <Input
+                  id="settings-new-password"
+                  name="password"
+                  type={showPasswords.next ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  aria-invalid={passwordForm.errors.password ? 'true' : undefined}
+                  value={passwordForm.data.password}
+                  onChange={(e) => passwordForm.setData('password', e.target.value)}
+                  placeholder="Minimal 12 karakter…"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPasswords((prev) => ({ ...prev, next: !prev.next }))}
+                  aria-label={showPasswords.next ? 'Sembunyikan password baru' : 'Lihat password baru'}
+                  className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  {showPasswords.next ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
               {passwordForm.errors.password && (
-                <p className="mt-1 text-[11px] text-red-600">{passwordForm.errors.password}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {passwordForm.errors.password}
+                </p>
               )}
             </div>
             <div>
-              <label htmlFor="settings-confirm-password" className="mb-1 block text-xs font-medium">
+              <label htmlFor="settings-confirm-password">
                 Konfirmasi Password Baru
               </label>
-              <Input
-                id="settings-confirm-password"
-                name="password_confirmation"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={passwordForm.data.password_confirmation}
-                onChange={(e) => passwordForm.setData('password_confirmation', e.target.value)}
-                placeholder="Ulangi password baru…"
-              />
+              <div className="relative">
+                <Input
+                  id="settings-confirm-password"
+                  name="password_confirmation"
+                  type={showPasswords.confirm ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  aria-invalid={passwordForm.errors.password_confirmation ? 'true' : undefined}
+                  value={passwordForm.data.password_confirmation}
+                  onChange={(e) => passwordForm.setData('password_confirmation', e.target.value)}
+                  placeholder="Ulangi password baru…"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPasswords((prev) => ({ ...prev, confirm: !prev.confirm }))}
+                  aria-label={showPasswords.confirm ? 'Sembunyikan konfirmasi password' : 'Lihat konfirmasi password'}
+                  className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  {showPasswords.confirm ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-3">
               <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>

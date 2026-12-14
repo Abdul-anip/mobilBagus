@@ -208,8 +208,8 @@ export function AdminVehicleDetailPage({
                   </Button>
                 )}
               </div>
-            ) : soldTx ? (
-              <div className={cn('grid gap-2.5', canRevertSold ? 'grid-cols-2' : 'grid-cols-1')}>
+            ) : soldTx && canRevertSold ? (
+              <div className="grid grid-cols-2 gap-2.5">
                 <Button
                   variant="outline"
                   className="w-full"
@@ -217,15 +217,13 @@ export function AdminVehicleDetailPage({
                 >
                   <Pencil className="h-4 w-4" aria-hidden="true" /> Edit Transaksi
                 </Button>
-                {canRevertSold && (
-                  <Button
-                    variant="outline"
-                    className="w-full border-red-200 text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-                    onClick={() => setRevertSoldModalOpen(true)}
-                  >
-                    <RotateCcw className="h-4 w-4" aria-hidden="true" /> Batalkan SOLD
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  className="w-full border-red-200 text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                  onClick={() => setRevertSoldModalOpen(true)}
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" /> Batalkan SOLD
+                </Button>
               </div>
             ) : null}
 
@@ -378,7 +376,7 @@ export function AdminVehicleDetailPage({
                   vehicleId: vehicle.id,
                   vehicleLabel: soldTx.vehicleLabel,
                   buyerName: soldTx.buyerName,
-                  dealPrice: soldTx.dealPrice,
+                  dealPrice: soldTx.dealPrice ?? undefined,
                 }
               : null
           }

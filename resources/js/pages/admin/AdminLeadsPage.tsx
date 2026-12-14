@@ -259,18 +259,19 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
 
                   {/* Single-Row Bottom Action Bar */}
                   <div className="flex items-center gap-1.5 border-t border-zinc-100 p-2 dark:border-zinc-800">
-                    <select
+                    <Select
+                      size="sm"
                       aria-label={`Pindah tahap ${lead.customerName}`}
                       value={lead.stage}
                       onChange={(e) => handleStageChange(lead.id, e.target.value as LeadStage)}
-                      className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2 pr-7 text-[11px] font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/20 dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 cursor-pointer"
+                      className="min-w-0 flex-1 pl-2 text-[11px]"
                     >
                       {STAGES.map((s) => (
                         <option key={s} value={s}>
                           {SHORT_STAGE_LABEL[s]}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     <a
                       href={`https://wa.me/${formatWaPhone(lead.phone)}`}
                       target="_blank"
@@ -339,18 +340,19 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                               <MessageCircle className="h-3 w-3" /> WA
                             </a>
                           </div>
-                          <select
+                          <Select
+                            size="sm"
                             aria-label={`Pindah tahap ${lead.customerName}`}
                             value={lead.stage}
                             onChange={(e) => handleStageChange(lead.id, e.target.value as LeadStage)}
-                            className="mt-1 h-8 w-full rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2.5 pr-7 text-[11px] font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 cursor-pointer"
+                            className="mt-1 text-[11px]"
                           >
                             {STAGES.map((s) => (
                               <option key={s} value={s}>
                                 Tahap: {LEAD_STAGE_META[s].label}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </Card>
                       ))}
                       {items.length === 0 && (
@@ -393,18 +395,19 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                         <td className="max-w-xs px-4 py-3 text-zinc-500">{l.notes}</td>
                         <td className="px-4 py-3 text-zinc-500">{formatDateShort(l.createdAt)}</td>
                         <td className="px-4 py-3">
-                          <select
+                          <Select
+                            size="sm"
                             aria-label={`Pindah tahap ${l.customerName}`}
                             value={l.stage}
                             onChange={(e) => handleStageChange(l.id, e.target.value as LeadStage)}
-                            className="h-8 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2.5 pr-7 text-xs font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 cursor-pointer"
+                            className="w-auto min-w-[140px]"
                           >
                             {STAGES.map((s) => (
                               <option key={s} value={s}>
                                 {LEAD_STAGE_META[s].label}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </td>
                       </tr>
                     ))}
@@ -419,35 +422,45 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
           <form onSubmit={handleAddLead} className="space-y-3.5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium">Nama Pelanggan *</label>
+                <label htmlFor="lead-add-name">Nama Pelanggan *</label>
                 <Input
+                  id="lead-add-name"
                   required
+                  aria-invalid={addForm.errors.customer_name ? 'true' : undefined}
                   value={addForm.data.customer_name}
                   onChange={(e) => addForm.setData('customer_name', e.target.value)}
                   placeholder="Budi Santoso"
                 />
                 {addForm.errors.customer_name && (
-                  <p className="mt-1 text-[11px] text-red-600">{addForm.errors.customer_name}</p>
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                    {addForm.errors.customer_name}
+                  </p>
                 )}
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium">No. WhatsApp *</label>
+                <label htmlFor="lead-add-phone">No. WhatsApp *</label>
                 <Input
+                  id="lead-add-phone"
                   required
                   type="tel"
+                  aria-invalid={addForm.errors.phone ? 'true' : undefined}
                   value={addForm.data.phone}
                   onChange={(e) => addForm.setData('phone', e.target.value)}
                   placeholder="0812-xxxx-xxxx"
                 />
                 {addForm.errors.phone && (
-                  <p className="mt-1 text-[11px] text-red-600">{addForm.errors.phone}</p>
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                    {addForm.errors.phone}
+                  </p>
                 )}
               </div>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium">Unit Diminati</label>
+                <label htmlFor="lead-add-vehicle">Unit Diminati</label>
                 <Select
+                  id="lead-add-vehicle"
+                  aria-invalid={addForm.errors.vehicle_id ? 'true' : undefined}
                   value={addForm.data.vehicle_id}
                   onChange={(e) => addForm.setData('vehicle_id', e.target.value)}
                 >
@@ -459,12 +472,15 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
                   ))}
                 </Select>
                 {addForm.errors.vehicle_id && (
-                  <p className="mt-1 text-[11px] text-red-600">{addForm.errors.vehicle_id}</p>
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                    {addForm.errors.vehicle_id}
+                  </p>
                 )}
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium">Sumber Lead</label>
+                <label htmlFor="lead-add-source">Sumber Lead</label>
                 <Select
+                  id="lead-add-source"
                   value={addForm.data.source}
                   onChange={(e) => addForm.setData('source', e.target.value as LeadSource)}
                 >
@@ -478,15 +494,19 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Catatan</label>
+              <label htmlFor="lead-add-notes">Catatan</label>
               <Textarea
+                id="lead-add-notes"
                 rows={3}
+                aria-invalid={addForm.errors.notes ? 'true' : undefined}
                 value={addForm.data.notes}
                 onChange={(e) => addForm.setData('notes', e.target.value)}
                 placeholder="Tulis kebutuhan atau ringkasan percakapan pelanggan…"
               />
               {addForm.errors.notes && (
-                <p className="mt-1 text-[11px] text-red-600">{addForm.errors.notes}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {addForm.errors.notes}
+                </p>
               )}
             </div>
             <div className="flex justify-end gap-2">
@@ -587,8 +607,11 @@ export function AdminLeadsPage({ leads, activeVehicles }: AdminLeadsPageProps) {
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-zinc-500">Tahap Pipeline</label>
+                <label htmlFor="lead-detail-stage" className="mb-1 block text-xs font-medium text-[#3f3f46] dark:text-[#d4d4d8]">
+                  Tahap Pipeline
+                </label>
                 <Select
+                  id="lead-detail-stage"
                   value={detailLead.stage}
                   onChange={(e) => handleStageChange(detailLead.id, e.target.value as LeadStage)}
                 >

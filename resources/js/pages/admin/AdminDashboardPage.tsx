@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
   Cell,
   Pie,
@@ -11,6 +11,8 @@ import {
   ArrowUpRight,
   Car,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Lock,
   Pencil,
@@ -29,6 +31,8 @@ import {
 import type {
   AdminDashboardKpis,
   AdminSaleTransaction,
+  DashboardPagination,
+  DashboardPeriodOption,
   InertiaSharedProps,
   PaymentBreakdownItem,
 } from '../../types/showroom';
@@ -42,7 +46,17 @@ import {
 } from '../../components/admin/VehicleActionModals';
 
 const PIE_COLORS = ['#0D0D0F', '#16A34A', '#2563EB'];
-const MONTH_FMT = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' });
+const WIB_TZ = 'Asia/Jakarta';
+const MONTH_FMT = new Intl.DateTimeFormat('id-ID', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: WIB_TZ,
+});
+const WIB_YEAR_MONTH_FMT = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric',
+  month: '2-digit',
+  timeZone: WIB_TZ,
+});
 
 type DashboardTab = 'history' | 'payment';
 
@@ -50,12 +64,26 @@ export function AdminDashboardPage({
   kpis,
   paymentBreakdown,
   transactions,
+  transactionsPagination,
+  period,
+  periodLabel,
+  availablePeriods,
   canViewFinancialCosts: showCosts,
+  canViewSalesSummary: showSalesSummary,
+  canManageTransactions,
+  canExportCsv,
 }: {
   kpis: AdminDashboardKpis;
   paymentBreakdown: PaymentBreakdownItem[];
   transactions: AdminSaleTransaction[];
+  transactionsPagination: DashboardPagination;
+  period: string | null;
+  periodLabel: string;
+  availablePeriods: DashboardPeriodOption[];
   canViewFinancialCosts: boolean;
+  canViewSalesSummary: boolean;
+  canManageTransactions: boolean;
+  canExportCsv: boolean;
 }) {
   const { props } = usePage<InertiaSharedProps>();
   const [mobileTab, setMobileTab] = useState<DashboardTab>('history');
@@ -63,13 +91,14 @@ export function AdminDashboardPage({
   const [editingTx, setEditingTx] = useState<AdminSaleTransaction | null>(null);
   const [revertingTarget, setRevertingTarget] = useState<RevertSoldTarget | null>(null);
 
+  const totalRevenue = kpis.totalRevenue ?? 0;
   const totalNetMargin = kpis.totalNetMargin ?? 0;
   const totalPurchaseCost = kpis.totalPurchaseCost ?? 0;
   const totalReconditioningCost = kpis.totalReconditioningCost ?? 0;
 
   const marginPercent =
-    showCosts && kpis.totalRevenue > 0
-      ? ((totalNetMargin / kpis.totalRevenue) * 100).toFixed(1).replace('.', ',')
+    showCosts && totalRevenue > 0
+      ? ((totalNetMargin / totalRevenue) * 100).toFixed(1).replace('.', ',')
       : '0';
 
   const transactionsByMonth = useMemo(() => {
@@ -83,10 +112,10 @@ export function AdminDashboardPage({
     for (const tx of sorted) {
       const d = new Date(tx.soldAt);
       const valid = !Number.isNaN(d.getTime());
-      const key = valid ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : 'other';
+      const key = valid ? WIB_YEAR_MONTH_FMT.format(d) : 'other';
       const label = valid ? MONTH_FMT.format(d) : 'Lainnya';
       const cur = groups.get(key) ?? { key, label, totalRevenue: 0, items: [] };
-      cur.totalRevenue += tx.dealPrice;
+      cur.totalRevenue += tx.dealPrice ?? 0;
       cur.items.push(tx);
       groups.set(key, cur);
     }
@@ -94,13 +123,24 @@ export function AdminDashboardPage({
   }, [transactions]);
 
   const desktopColCount = showCosts ? 7 : 5;
+  const exportUrl = period
+    ? `/admin/transactions/export?period=${encodeURIComponent(period)}`
+    : '/admin/transactions/export';
+
+  const handlePeriodChange = (nextPeriod: string) => {
+    router.get(
+      '/admin',
+      nextPeriod ? { period: nextPeriod } : {},
+      { preserveState: true, preserveScroll: true },
+    );
+  };
 
   const openRevertModal = (tx: AdminSaleTransaction) => {
     setRevertingTarget({
       vehicleId: tx.vehicleId,
       vehicleLabel: tx.vehicleLabel,
       buyerName: tx.buyerName,
-      dealPrice: tx.dealPrice,
+      dealPrice: tx.dealPrice ?? undefined,
     });
   };
 
@@ -109,8 +149,8 @@ export function AdminDashboardPage({
       <Head title={`Dashboard — ${props.settings.brandName} Admin`} />
 
       <div className="space-y-4 sm:space-y-5">
-        {/* Compact Header with Inline Export */}
-        <div className="flex items-start justify-between gap-3">
+        {/* Compact Header with Period Filter & Inline Export */}
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="font-display text-xl sm:text-2xl font-extrabold text-balance text-zinc-900 dark:text-white">
               Dashboard Showroom
@@ -119,21 +159,38 @@ export function AdminDashboardPage({
               Ringkasan omzet, profit bersih, stok siap jual, leads baru, dan riwayat transaksi.
             </p>
           </div>
-          <a
-            href="/admin/transactions/export"
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/30 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:ring-white/30"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="sm:hidden">CSV</span>
-            <span className="hidden sm:inline">Ekspor CSV</span>
-          </a>
+          <div className="flex shrink-0 items-center gap-2">
+            <select
+              aria-label="Filter periode transaksi"
+              value={period ?? ''}
+              onChange={(e) => handlePeriodChange(e.target.value)}
+              className="h-9 rounded-xl border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 cursor-pointer"
+            >
+              <option value="">Sepanjang Masa</option>
+              {availablePeriods.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            {canExportCsv && (
+              <a
+                href={exportUrl}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/30 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:ring-white/30"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="sm:hidden">CSV</span>
+                <span className="hidden sm:inline">Ekspor CSV</span>
+              </a>
+            )}
+          </div>
         </div>
 
         {/* Hero Financial Summary Card */}
         <div className="rounded-2xl border border-zinc-800 bg-[#0D0D0F] p-4 sm:p-5 text-white shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Ringkasan Keuangan
+              Ringkasan Keuangan · {periodLabel}
             </span>
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 tabular-nums">
               {kpis.soldTransactionsCount} unit terjual
@@ -144,13 +201,26 @@ export function AdminDashboardPage({
             <div className="min-w-0 rounded-xl border border-white/10 bg-white/5 p-3 sm:p-4">
               <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-300">
                 <span className="truncate">Total Omzet</span>
-                <Wallet className="h-3.5 w-3.5 shrink-0 text-zinc-300" aria-hidden="true" />
+                {showSalesSummary ? (
+                  <Wallet className="h-3.5 w-3.5 shrink-0 text-zinc-300" aria-hidden="true" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                )}
               </div>
-              <div className="mt-1 font-display text-lg sm:text-2xl font-extrabold text-white tabular-nums">
-                <AnimatedNumber value={kpis.totalRevenue} formatter={formatCompactRupiah} />
+              <div
+                className={cn(
+                  'mt-1 font-display text-lg sm:text-2xl font-extrabold tabular-nums',
+                  showSalesSummary ? 'text-white' : 'text-zinc-400',
+                )}
+              >
+                {showSalesSummary ? (
+                  <AnimatedNumber value={totalRevenue} formatter={formatCompactRupiah} />
+                ) : (
+                  'Terkunci'
+                )}
               </div>
               <p className="mt-0.5 text-[10px] text-zinc-400 tabular-nums">
-                Aset stok {formatCompactRupiah(kpis.totalStockValue)}
+                Aset stok aktif {formatCompactRupiah(kpis.totalStockValue)}
               </p>
             </div>
 
@@ -237,7 +307,7 @@ export function AdminDashboardPage({
 
           <Card className="flex flex-col justify-between p-3.5">
             <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
-              <span className="font-medium leading-tight">Modal / HPP</span>
+              <span className="font-medium leading-tight">HPP Unit Terjual</span>
               {showCosts ? (
                 <Wallet className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
               ) : (
@@ -253,7 +323,7 @@ export function AdminDashboardPage({
                 )}
               </div>
               <p className="mt-0.5 text-[10px] sm:text-[11px] leading-tight text-zinc-500 dark:text-zinc-400">
-                Internal pemilik
+                Modal unit terjual ({periodLabel})
               </p>
             </div>
           </Card>
@@ -300,7 +370,7 @@ export function AdminDashboardPage({
                 : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white',
             )}
           >
-            Riwayat ({transactions.length})
+            Riwayat ({transactionsPagination.total})
           </button>
           <button
             type="button"
@@ -420,7 +490,8 @@ export function AdminDashboardPage({
                     <div className="flex items-center justify-between gap-2 px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                       <span>{group.label}</span>
                       <span className="tabular-nums font-semibold normal-case">
-                        {group.items.length} unit · {formatCompactRupiah(group.totalRevenue)}
+                        {group.items.length} unit
+                        {showSalesSummary ? ` · ${formatCompactRupiah(group.totalRevenue)}` : ''}
                       </span>
                     </div>
 
@@ -449,7 +520,7 @@ export function AdminDashboardPage({
                               <div className="flex shrink-0 items-center gap-2 text-right tabular-nums">
                                 <div>
                                   <p className="font-display text-xs font-extrabold text-zinc-900 dark:text-white">
-                                    {formatCompactRupiah(t.dealPrice)}
+                                    {t.dealPrice !== null ? formatCompactRupiah(t.dealPrice) : 'Terkunci'}
                                   </p>
                                   {showCosts && t.netMargin !== null && (
                                     <p
@@ -487,7 +558,7 @@ export function AdminDashboardPage({
                                 <div className="flex items-center justify-between gap-2 tabular-nums">
                                   <span className="text-zinc-500 dark:text-zinc-400">Harga Deal Final</span>
                                   <span className="font-bold text-zinc-900 dark:text-white">
-                                    {formatRupiah(t.dealPrice)}
+                                    {t.dealPrice !== null ? formatRupiah(t.dealPrice) : 'Terkunci'}
                                   </span>
                                 </div>
                                 {showCosts && t.purchaseCost !== null && t.reconditioningCost !== null && t.netMargin !== null && (
@@ -514,24 +585,26 @@ export function AdminDashboardPage({
                                     </div>
                                   </>
                                 )}
-                                <div className="grid grid-cols-2 gap-2 border-t border-zinc-200/70 pt-2 dark:border-zinc-800">
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 w-full text-[11px]"
-                                    onClick={() => setEditingTx(t)}
-                                  >
-                                    <Pencil className="h-3 w-3" aria-hidden="true" /> Edit Transaksi
-                                  </Button>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 w-full border-red-200 text-[11px] text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-                                    onClick={() => openRevertModal(t)}
-                                  >
-                                    <RotateCcw className="h-3 w-3" aria-hidden="true" /> Batalkan SOLD
-                                  </Button>
-                                </div>
+                                {canManageTransactions && (
+                                  <div className="grid grid-cols-2 gap-2 border-t border-zinc-200/70 pt-2 dark:border-zinc-800">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-8 w-full text-[11px]"
+                                      onClick={() => setEditingTx(t)}
+                                    >
+                                      <Pencil className="h-3 w-3" aria-hidden="true" /> Edit Transaksi
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-8 w-full border-red-200 text-[11px] text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                                      onClick={() => openRevertModal(t)}
+                                    >
+                                      <RotateCcw className="h-3 w-3" aria-hidden="true" /> Batalkan SOLD
+                                    </Button>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -550,7 +623,7 @@ export function AdminDashboardPage({
                   Riwayat Transaksi Penjualan
                 </h2>
                 <span className="text-xs font-semibold text-zinc-500 tabular-nums">
-                  {transactions.length} unit
+                  {transactionsPagination.total} unit
                 </span>
               </div>
               {transactions.length === 0 ? (
@@ -601,7 +674,7 @@ export function AdminDashboardPage({
                                 )}
                               </td>
                               <td className="px-4 py-3 font-bold tabular-nums">
-                                {formatRupiah(t.dealPrice)}
+                                {t.dealPrice !== null ? formatRupiah(t.dealPrice) : 'Terkunci'}
                               </td>
                               {showCosts && (
                                 <td className="px-4 py-3 text-zinc-500 tabular-nums">
@@ -663,22 +736,26 @@ export function AdminDashboardPage({
                                       >
                                         Detail Unit
                                       </Link>
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 px-2.5 text-[11px]"
-                                        onClick={() => setEditingTx(t)}
-                                      >
-                                        <Pencil className="h-3 w-3" aria-hidden="true" /> Edit Transaksi
-                                      </Button>
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 border-red-200 px-2.5 text-[11px] text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
-                                        onClick={() => openRevertModal(t)}
-                                      >
-                                        <RotateCcw className="h-3 w-3" aria-hidden="true" /> Batalkan SOLD
-                                      </Button>
+                                      {canManageTransactions && (
+                                        <>
+                                          <Button
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 px-2.5 text-[11px]"
+                                            onClick={() => setEditingTx(t)}
+                                          >
+                                            <Pencil className="h-3 w-3" aria-hidden="true" /> Edit Transaksi
+                                          </Button>
+                                          <Button
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-8 border-red-200 px-2.5 text-[11px] text-[#DC2626] hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                                            onClick={() => openRevertModal(t)}
+                                          >
+                                            <RotateCcw className="h-3 w-3" aria-hidden="true" /> Batalkan SOLD
+                                          </Button>
+                                        </>
+                                      )}
                                     </div>
                                   </div>
                                 </td>
@@ -692,6 +769,39 @@ export function AdminDashboardPage({
                 </div>
               )}
             </Card>
+
+            {/* Server-side Pagination Controls */}
+            {transactionsPagination.lastPage > 1 && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-[#18181B]">
+                <span className="text-zinc-500 tabular-nums dark:text-zinc-400">
+                  Halaman {transactionsPagination.currentPage} dari {transactionsPagination.lastPage} ({transactionsPagination.total} transaksi)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!transactionsPagination.prevPageUrl}
+                    onClick={() =>
+                      transactionsPagination.prevPageUrl &&
+                      router.visit(transactionsPagination.prevPageUrl, { preserveScroll: true })
+                    }
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> Sebelumnya
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!transactionsPagination.nextPageUrl}
+                    onClick={() =>
+                      transactionsPagination.nextPageUrl &&
+                      router.visit(transactionsPagination.nextPageUrl, { preserveScroll: true })
+                    }
+                  >
+                    Berikutnya <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

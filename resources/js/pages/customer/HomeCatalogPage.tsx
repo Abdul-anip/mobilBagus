@@ -446,9 +446,10 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
               <div className="hidden items-center gap-2 md:flex">
                 <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                 <Select
+                  size="sm"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                  className="h-8 w-auto min-w-[155px] text-xs"
+                  className="w-auto min-w-[155px]"
                   aria-label="Urutkan"
                 >
                   <option value="newest">Urutkan: Terbaru</option>

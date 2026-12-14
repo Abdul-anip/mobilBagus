@@ -127,6 +127,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.to}
                   href={item.to}
+                  prefetch
                   aria-current={isActive ? 'page' : undefined}
                   className={cn(
                     'group flex min-h-[42px] items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition',
@@ -217,6 +218,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.to}
                     href={item.to}
+                    prefetch
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
                     className={cn(

@@ -38,7 +38,7 @@ import type {
   VehicleStatus,
 } from '../../types/showroom';
 import { AdminLayout } from '../../layouts/AdminLayout';
-import { Button, Card, EmptyState, Input } from '../../components/ui/primitives';
+import { Button, Card, EmptyState, Input, Select } from '../../components/ui/primitives';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { VehicleImage } from '../../components/shared/VehicleImage';
 import { VehicleFormModal, VehicleSaleModal } from '../../components/admin/VehicleActionModals';
@@ -190,17 +190,18 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
           }
           return (
             <div className="flex items-center gap-1.5">
-              <select
+              <Select
+                size="sm"
                 aria-label={`Ubah status ${v.model}`}
                 value={v.status}
                 onChange={(e) => handleQuickStatusChange(v, e.target.value as VehicleStatus)}
-                className="h-8 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2.5 pr-7 text-xs font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron transition-[border-color,background-color] hover:border-zinc-400 focus:border-[#0D0D0F] focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 dark:focus:bg-zinc-900 cursor-pointer"
+                className="w-auto min-w-[126px]"
               >
                 <option value="READY">Ready</option>
                 <option value="COMING_SOON">Coming Soon</option>
                 <option value="BOOKED">Booked</option>
                 <option value="SOLD">Tandai Sold →</option>
-              </select>
+              </Select>
             </div>
           );
         },
@@ -451,17 +452,18 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                       ) : (
                         <div className="flex items-center gap-1.5 border-t border-zinc-100 pt-2 dark:border-zinc-800">
                           {canManageStatus ? (
-                            <select
+                            <Select
+                              size="sm"
                               aria-label={`Ubah status ${v.model}`}
                               value={v.status}
                               onChange={(e) => handleQuickStatusChange(v, e.target.value as VehicleStatus)}
-                              className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2 pr-7 text-[11px] font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/20 dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 cursor-pointer"
+                              className="min-w-0 flex-1 pl-2 text-[11px]"
                             >
                               <option value="READY">Ready</option>
                               <option value="COMING_SOON">Coming</option>
                               <option value="BOOKED">Booked</option>
                               <option value="SOLD">Sold →</option>
-                            </select>
+                            </Select>
                           ) : (
                             <span className="min-w-0 flex-1 truncate text-[10px] font-medium text-zinc-500">
                               {v.status.replace('_', ' ')}
@@ -660,17 +662,18 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
                               <div className="space-y-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                                 <div className="flex items-center gap-1.5">
                                   {canManageStatus ? (
-                                    <select
+                                    <Select
+                                      size="sm"
                                       aria-label={`Ubah status ${v.model}`}
                                       value={v.status}
                                       onChange={(e) => handleQuickStatusChange(v, e.target.value as VehicleStatus)}
-                                      className="h-8 flex-1 rounded-lg border border-zinc-300/95 bg-[#F4F5F7] pl-2.5 pr-7 text-xs font-medium tracking-[-0.01em] text-zinc-900 appearance-none select-chevron transition-[border-color,background-color] hover:border-zinc-400 focus:border-[#0D0D0F] focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950/75 dark:text-zinc-100 dark:focus:bg-zinc-900 cursor-pointer"
+                                      className="flex-1"
                                     >
                                       <option value="READY">Ready</option>
                                       <option value="COMING_SOON">Coming Soon</option>
                                       <option value="BOOKED">Booked</option>
                                       <option value="SOLD">Tandai Sold →</option>
-                                    </select>
+                                    </Select>
                                   ) : (
                                     <div className="flex-1">
                                       <StatusBadge status={v.status} />
