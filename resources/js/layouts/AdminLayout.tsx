@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { cn } from '../lib/format';
+import { registerAdminServiceWorker } from '../lib/pwa';
 import { useAdminDarkMode } from '../hooks/useAdminDarkMode';
 import type { InertiaSharedProps } from '../types/showroom';
 import { AppModeSwitcher } from '../components/shared/AppModeSwitcher';
@@ -42,6 +43,10 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     : { type: 'spring' as const, stiffness: 420, damping: 32 };
 
   useEffect(() => {
+    void registerAdminServiceWorker();
+  }, []);
+
+  useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (!meta) return;
     meta.content = adminDarkMode ? '#121215' : '#FFFFFF';
@@ -49,6 +54,8 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
       meta.content = '#0D0D0F';
     };
   }, [adminDarkMode]);
+
+  const canAccessLeads = props.auth.user?.role !== 'qc';
 
   const navItems: AdminNavItem[] = [
     { to: '/admin', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard, end: true },
@@ -59,13 +66,17 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
       icon: Car,
       badge: navCounts?.readyVehiclesCount,
     },
-    {
-      to: '/admin/leads',
-      label: 'Leads & Minat',
-      shortLabel: 'Leads',
-      icon: Users,
-      badge: navCounts?.activeLeadsCount,
-    },
+    ...(canAccessLeads
+      ? [
+          {
+            to: '/admin/leads',
+            label: 'Leads & Minat',
+            shortLabel: 'Leads',
+            icon: Users,
+            badge: navCounts?.activeLeadsCount,
+          },
+        ]
+      : []),
     { to: '/admin/analitik', label: 'Analitik', shortLabel: 'Analitik', icon: BarChart3 },
     { to: '/admin/settings', label: 'Pengaturan', shortLabel: 'Setelan', icon: Settings },
   ];
@@ -77,14 +88,21 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     return pathname === item.to || pathname.startsWith(`${item.to}/`);
   };
 
-  // Mobile floating dock: symmetric 5 items with Home emphasized in the center
-  const mobileDockItems = [
-    { ...navItems[1], isCenter: false },
-    { ...navItems[2], isCenter: false },
-    { ...navItems[0], isCenter: true },
-    { ...navItems[3], isCenter: false },
-    { ...navItems[4], isCenter: false },
-  ];
+  // Mobile floating dock: Home emphasized in the center
+  const mobileDockItems = canAccessLeads
+    ? [
+        { ...navItems[1], isCenter: false },
+        { ...navItems[2], isCenter: false },
+        { ...navItems[0], isCenter: true },
+        { ...navItems[3], isCenter: false },
+        { ...navItems[4], isCenter: false },
+      ]
+    : [
+        { ...navItems[1], isCenter: false },
+        { ...navItems[0], isCenter: true },
+        { ...navItems[2], isCenter: false },
+        { ...navItems[3], isCenter: false },
+      ];
 
   return (
     <div className={cn(adminDarkMode && 'dark')}>
@@ -173,10 +191,10 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
         {/* Main Workspace */}
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/95 pt-safe px-safe backdrop-blur-md dark:border-zinc-800 dark:bg-[#121215]/95">
-            <div className="flex h-16 items-center justify-between gap-2 px-3 sm:px-6">
+            <div className="flex h-14 items-center justify-between gap-2 px-3 sm:px-6 lg:h-16">
               <Link href="/admin" className="flex min-w-0 items-center gap-2 lg:hidden">
                 <Logo3D className="h-7 shrink-0" alt="MOBILBAGUS" />
-                <span className="hidden truncate font-display text-xs font-bold tracking-wider text-zinc-900 dark:text-white sm:inline">
+                <span className="hidden truncate font-display text-xs font-bold tracking-wider text-zinc-900 dark:text-white min-[380px]:inline">
                   {settings.brandName}
                 </span>
               </Link>
@@ -189,7 +207,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={toggleAdminDarkMode}
                   aria-label="Ganti tema Admin"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:h-10 sm:w-10 cursor-pointer"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:h-10 sm:w-10 cursor-pointer"
                 >
                   {adminDarkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                 </button>
@@ -199,11 +217,17 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             </div>
           </header>
 
-          <main className="mx-auto w-full max-w-[1440px] flex-1 pt-4 pb-32 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:p-6 lg:pb-6">
+          <main className="mx-auto w-full max-w-[1440px] flex-1 pt-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:p-6 lg:pb-6">
             <PageTransition transitionKey={pathname}>
               {children}
             </PageTransition>
           </main>
+
+          {/* Subtle bottom fade behind mobile floating dock */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 bottom-0 z-20 h-20 bg-gradient-to-t from-[#F6F7F9]/90 via-[#F6F7F9]/45 to-transparent dark:from-[#0B0B0D]/90 dark:via-[#0B0B0D]/45 lg:hidden"
+          />
 
           {/* Admin Mobile Floating Frosted-Glass Capsule Navigation Dock */}
           <nav

@@ -19,7 +19,7 @@ export function FlashToaster() {
     <Toaster
       position="top-center"
       offset={{ top: 72 }}
-      mobileOffset={{ top: 'calc(4.5rem + env(safe-area-inset-top))' }}
+      mobileOffset={{ top: 'calc(4rem + env(safe-area-inset-top))' }}
       richColors
       closeButton
     />

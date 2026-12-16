@@ -18,7 +18,7 @@ import {
   formatKm,
   formatRupiah,
 } from '../../lib/format';
-import type { AdminLead, AdminVehicle, InertiaSharedProps } from '../../types/showroom';
+import type { AdminLead, AdminVehicle, InertiaSharedProps, VehicleTemplateItem } from '../../types/showroom';
 import { AdminLayout } from '../../layouts/AdminLayout';
 import { Button, Card, Modal } from '../../components/ui/primitives';
 import { StatusBadge } from '../../components/shared/StatusBadge';
@@ -34,13 +34,16 @@ import {
 export function AdminVehicleDetailPage({
   vehicle,
   relatedLeads,
+  vehicleTemplates = [],
 }: {
   vehicle: AdminVehicle;
   relatedLeads: AdminLead[];
+  vehicleTemplates?: VehicleTemplateItem[];
 }) {
   const { props } = usePage<InertiaSharedProps>();
   const role = props.auth.user?.role ?? 'sales';
-  const showFinancials = canViewFinancialCosts(role);
+  const financialCostsEnabled = props.adminFeatures?.financialCostsEnabled ?? true;
+  const showFinancials = canViewFinancialCosts(role, financialCostsEnabled);
   const canDeleteVehicle = role === 'owner';
   const canMarkSold = role === 'owner' || role === 'finance' || role === 'sales';
   const canRevertSold = role === 'owner' || role === 'finance';
@@ -310,46 +313,48 @@ export function AdminVehicleDetailPage({
               checklist={vehicle.inspectionChecklist}
             />
 
-            <Card className="p-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  <Users className="h-3.5 w-3.5" aria-hidden="true" /> Leads Terkait ({relatedLeads.length})
-                </h2>
-                {relatedLeads.length > 0 && (
-                  <Link
-                    href="/admin/leads"
-                    className="text-[11px] font-semibold text-zinc-600 underline-offset-4 hover:underline dark:text-zinc-300"
-                  >
-                    Buka CRM →
-                  </Link>
-                )}
-              </div>
-
-              {relatedLeads.length === 0 ? (
-                <p className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">
-                  Belum ada pesan atau jadwal cek unit yang terhubung ke unit ini.
-                </p>
-              ) : (
-                <div className="mt-3 space-y-2">
-                  {relatedLeads.map((l) => (
-                    <div
-                      key={l.id}
-                      className="rounded-xl border border-zinc-200/80 p-3 text-xs dark:border-zinc-800"
+            {role !== 'qc' && (
+              <Card className="p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    <Users className="h-3.5 w-3.5" aria-hidden="true" /> Leads Terkait ({relatedLeads.length})
+                  </h2>
+                  {relatedLeads.length > 0 && (
+                    <Link
+                      href="/admin/leads"
+                      className="text-[11px] font-semibold text-zinc-600 underline-offset-4 hover:underline dark:text-zinc-300"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate font-semibold text-zinc-900 dark:text-white">
-                          {l.customerName}
-                        </p>
-                        <span className="shrink-0 text-[10px] text-zinc-400 tabular-nums">
-                          {l.source} · {formatDateShort(l.createdAt)}
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-zinc-500 dark:text-zinc-400">{l.notes}</p>
-                    </div>
-                  ))}
+                      Buka CRM →
+                    </Link>
+                  )}
                 </div>
-              )}
-            </Card>
+
+                {relatedLeads.length === 0 ? (
+                  <p className="mt-2.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    Belum ada pesan atau jadwal cek unit yang terhubung ke unit ini.
+                  </p>
+                ) : (
+                  <div className="mt-3 space-y-2">
+                    {relatedLeads.map((l) => (
+                      <div
+                        key={l.id}
+                        className="rounded-xl border border-zinc-200/80 p-3 text-xs dark:border-zinc-800"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate font-semibold text-zinc-900 dark:text-white">
+                            {l.customerName}
+                          </p>
+                          <span className="shrink-0 text-[10px] text-zinc-400 tabular-nums">
+                            {l.source} · {formatDateShort(l.createdAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-zinc-500 dark:text-zinc-400">{l.notes}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            )}
           </div>
         </div>
 
@@ -357,6 +362,8 @@ export function AdminVehicleDetailPage({
         <VehicleFormModal
           open={editModalOpen}
           vehicle={vehicle}
+          templates={vehicleTemplates}
+          existingVehicles={[vehicle]}
           onClose={() => setEditModalOpen(false)}
         />
         <VehicleSaleModal

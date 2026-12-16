@@ -17,6 +17,8 @@ import {
   Smartphone,
   Store,
   Sun,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -31,11 +33,12 @@ import {
   type NotificationStatus,
 } from '../../lib/pwa';
 import { useAdminDarkMode } from '../../hooks/useAdminDarkMode';
-import type { InertiaSharedProps, ShowroomSettings } from '../../types/showroom';
+import type { AdminStaffUser, InertiaSharedProps, ShowroomSettings } from '../../types/showroom';
 import { AdminLayout } from '../../layouts/AdminLayout';
 import { Button, Card, Input, Modal } from '../../components/ui/primitives';
+import { StaffManagementModal } from '../../components/admin/StaffManagementModal';
 
-type ActiveSection = 'profile' | 'contact' | 'social' | 'notifications' | 'password' | null;
+type ActiveSection = 'profile' | 'contact' | 'social' | 'notifications' | 'password' | 'staff' | null;
 
 function SettingsRow({
   icon,
@@ -118,6 +121,10 @@ function SettingsRow({
 interface AdminSettingsPageProps {
   pushSubscriptionsCount: number;
   vapidConfigured: boolean;
+  canUpdateSettings: boolean;
+  canManageStaff?: boolean;
+  canReceiveLeadPush?: boolean;
+  staffUsers?: AdminStaffUser[];
 }
 
 function toSettingsPayload(settings: ShowroomSettings) {
@@ -137,9 +144,15 @@ function toSettingsPayload(settings: ShowroomSettings) {
 export function AdminSettingsPage({
   pushSubscriptionsCount,
   vapidConfigured,
+  canUpdateSettings,
+  canManageStaff = false,
+  canReceiveLeadPush = true,
+  staffUsers = [],
 }: AdminSettingsPageProps) {
-  const { auth, settings, vapidPublicKey } = usePage<InertiaSharedProps>().props;
+  const { auth, settings, adminFeatures, vapidPublicKey } = usePage<InertiaSharedProps>().props;
   const { adminDarkMode, toggleAdminDarkMode } = useAdminDarkMode();
+  const financialCostsEnabled = adminFeatures?.financialCostsEnabled ?? true;
+  const [financialToggleBusy, setFinancialToggleBusy] = useState(false);
 
   const [activeSection, setActiveSection] = useState<ActiveSection>(null);
   const [notifStatus, setNotifStatus] = useState<NotificationStatus>(() => getNotificationStatus());
@@ -196,13 +209,13 @@ export function AdminSettingsPage({
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    if (settingsForm.processing) return;
+    if (!canUpdateSettings || settingsForm.processing) return;
 
     settingsForm.transform((data) => ({
       brand_name: data.brand_name.trim(),
       pic_name: data.pic_name.trim(),
       address: data.address.trim(),
-      whatsapp_number: data.whatsapp_number.replace(/\D/g, ''),
+      whatsapp_number: data.whatsapp_number.trim(),
       whatsapp_display: data.whatsapp_display.trim(),
       operating_hours: data.operating_hours.trim(),
       instagram_handle: data.instagram_handle.trim(),
@@ -248,8 +261,16 @@ export function AdminSettingsPage({
         toast.error('Izin notifikasi ditolak browser. Aktifkan lewat pengaturan situs di browser.');
       } else if (result.reason === 'unsupported') {
         toast.info('Browser ini belum mendukung Web Push Notification.');
+      } else if (result.reason === 'push_service_error') {
+        toast.error(
+          'Browser gagal terhubung ke layanan push (pastikan bukan Incognito, atau aktifkan Google Push Messaging di Brave).',
+        );
       } else {
-        toast.error('Gagal mendaftarkan notifikasi perangkat. Coba lagi.');
+        toast.error(
+          result.detail
+            ? `Gagal mendaftarkan notifikasi perangkat (${result.detail}). Coba muat ulang halaman.`
+            : 'Gagal mendaftarkan notifikasi perangkat. Coba lagi.',
+        );
       }
     } finally {
       setPushBusy(false);
@@ -297,6 +318,33 @@ export function AdminSettingsPage({
     } else if (outcome === 'unavailable') {
       toast.info('Gunakan menu browser (Install App / Add to Home Screen) untuk memasang PWA.');
     }
+  };
+
+  const handleToggleFinancialCosts = () => {
+    if (!canUpdateSettings || financialToggleBusy) return;
+    const nextValue = !financialCostsEnabled;
+    setFinancialToggleBusy(true);
+    router.put(
+      '/admin/settings',
+      {
+        ...toSettingsPayload(settings),
+        enable_financial_costs: nextValue,
+      },
+      {
+        preserveScroll: true,
+        onSuccess: () => {
+          toast.success(
+            nextValue
+              ? 'Pencatatan HPP, Biaya Rekondisi & Net Margin diaktifkan.'
+              : 'Pencatatan HPP, Biaya Rekondisi & Net Margin dinonaktifkan. Data lama tetap aman.',
+          );
+        },
+        onError: () => {
+          toast.error('Gagal memperbarui pengaturan pencatatan HPP & Rekondisi.');
+        },
+        onFinish: () => setFinancialToggleBusy(false),
+      },
+    );
   };
 
   const handleLogout = async () => {
@@ -391,13 +439,15 @@ export function AdminSettingsPage({
             Aplikasi & Perangkat
           </h2>
           <Card className="divide-y divide-zinc-100 overflow-hidden dark:divide-zinc-800">
-            <SettingsRow
-              icon={<Bell className="h-5 w-5" />}
-              label="Notifikasi Perangkat"
-              value={notifLabel}
-              valueTone={notifActive ? 'positive' : 'warning'}
-              onClick={() => openSection('notifications')}
-            />
+            {canReceiveLeadPush && (
+              <SettingsRow
+                icon={<Bell className="h-5 w-5" />}
+                label="Notifikasi Perangkat"
+                value={notifLabel}
+                valueTone={notifActive ? 'positive' : 'warning'}
+                onClick={() => openSection('notifications')}
+              />
+            )}
             <SettingsRow
               icon={<Smartphone className="h-5 w-5" />}
               label="Aplikasi PWA Admin"
@@ -411,6 +461,45 @@ export function AdminSettingsPage({
               value={adminDarkMode ? 'Dark' : 'Light'}
               onClick={toggleAdminDarkMode}
             />
+            <div className="flex min-h-[58px] w-full items-center justify-between gap-4 px-5 py-3.5">
+              <span className="flex min-w-0 items-center gap-4">
+                <span
+                  aria-hidden="true"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center text-zinc-700 dark:text-zinc-300"
+                >
+                  <Wallet className="h-5 w-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold leading-snug text-zinc-900 dark:text-white">
+                    Pencatatan HPP &amp; Biaya Rekondisi
+                  </span>
+                  <span className="mt-0.5 block break-words text-xs font-medium leading-snug text-zinc-500 dark:text-zinc-400">
+                    {financialCostsEnabled
+                      ? 'Aktif — input HPP, biaya rekondisi & Net Margin tampil di admin.'
+                      : 'Nonaktif — disembunyikan dari form, dashboard & CSV (data lama tetap aman).'}
+                  </span>
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={financialCostsEnabled}
+                aria-label="Aktifkan pencatatan HPP dan biaya rekondisi"
+                disabled={!canUpdateSettings || financialToggleBusy}
+                onClick={handleToggleFinancialCosts}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/30 dark:focus-visible:ring-white/30 ${
+                  financialCostsEnabled
+                    ? 'bg-emerald-600 dark:bg-emerald-500'
+                    : 'bg-zinc-300 dark:bg-zinc-700'
+                } ${!canUpdateSettings || financialToggleBusy ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                    financialCostsEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
           </Card>
         </section>
 
@@ -420,6 +509,16 @@ export function AdminSettingsPage({
             Akun & Keamanan
           </h2>
           <Card className="divide-y divide-zinc-100 overflow-hidden dark:divide-zinc-800">
+            {canManageStaff && (
+              <SettingsRow
+                icon={<Users className="h-5 w-5" />}
+                label="Manajemen Akun Staf"
+                subtitle="Tambah akun tim, atur role, nonaktifkan, atau reset sandi"
+                value={`${staffUsers.filter((u) => u.isActive).length} aktif`}
+                valueTone="positive"
+                onClick={() => openSection('staff')}
+              />
+            )}
             <SettingsRow
               icon={<KeyRound className="h-5 w-5" />}
               label="Ganti Password"
@@ -524,14 +623,25 @@ export function AdminSettingsPage({
                 </p>
               )}
             </div>
-            <div className="flex justify-end gap-2 pt-3">
-              <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
-                Batal
-              </Button>
-              <Button type="submit" disabled={settingsForm.processing}>
-                <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
-              </Button>
+            <div className="flex items-center justify-between gap-2 pt-3">
+              {!canUpdateSettings ? (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                  Hanya Pemilik (Owner) yang dapat mengubah pengaturan showroom.
+                </p>
+              ) : (
+                <span />
+              )}
+              <div className="flex shrink-0 gap-2">
+                <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
+                  {canUpdateSettings ? 'Batal' : 'Tutup'}
+                </Button>
+                {canUpdateSettings && (
+                  <Button type="submit" disabled={settingsForm.processing}>
+                    <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
+                  </Button>
+                )}
+              </div>
             </div>
           </form>
         </Modal>
@@ -617,14 +727,25 @@ export function AdminSettingsPage({
                 </p>
               )}
             </div>
-            <div className="flex justify-end gap-2 pt-3">
-              <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
-                Batal
-              </Button>
-              <Button type="submit" disabled={settingsForm.processing}>
-                <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
-              </Button>
+            <div className="flex items-center justify-between gap-2 pt-3">
+              {!canUpdateSettings ? (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                  Hanya Pemilik (Owner) yang dapat mengubah pengaturan showroom.
+                </p>
+              ) : (
+                <span />
+              )}
+              <div className="flex shrink-0 gap-2">
+                <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
+                  {canUpdateSettings ? 'Batal' : 'Tutup'}
+                </Button>
+                {canUpdateSettings && (
+                  <Button type="submit" disabled={settingsForm.processing}>
+                    <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
+                  </Button>
+                )}
+              </div>
             </div>
           </form>
         </Modal>
@@ -679,14 +800,25 @@ export function AdminSettingsPage({
                 </p>
               )}
             </div>
-            <div className="flex justify-end gap-2 pt-3">
-              <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
-                Batal
-              </Button>
-              <Button type="submit" disabled={settingsForm.processing}>
-                <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
-              </Button>
+            <div className="flex items-center justify-between gap-2 pt-3">
+              {!canUpdateSettings ? (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                  Hanya Pemilik (Owner) yang dapat mengubah pengaturan showroom.
+                </p>
+              ) : (
+                <span />
+              )}
+              <div className="flex shrink-0 gap-2">
+                <Button type="button" variant="outline" onClick={() => setActiveSection(null)}>
+                  {canUpdateSettings ? 'Batal' : 'Tutup'}
+                </Button>
+                {canUpdateSettings && (
+                  <Button type="submit" disabled={settingsForm.processing}>
+                    <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {settingsForm.processing ? 'Menyimpan…' : 'Simpan'}
+                  </Button>
+                )}
+              </div>
             </div>
           </form>
         </Modal>
@@ -884,6 +1016,15 @@ export function AdminSettingsPage({
             </div>
           </form>
         </Modal>
+
+        {canManageStaff && (
+          <StaffManagementModal
+            open={activeSection === 'staff'}
+            onClose={() => setActiveSection(null)}
+            staffUsers={staffUsers}
+            currentUserId={auth.user?.id}
+          />
+        )}
       </div>
     </AdminLayout>
   );

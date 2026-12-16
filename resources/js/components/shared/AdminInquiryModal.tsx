@@ -2,7 +2,12 @@ import type { FormEvent } from 'react';
 import { useEffect } from 'react';
 import { useForm, usePage } from '@inertiajs/react';
 import { Send } from 'lucide-react';
-import { buildWhatsAppMessage } from '../../lib/format';
+import {
+  buildAdminWhatsAppUrl,
+  buildVehiclePublicUrl,
+  buildWhatsAppMessage,
+  openWhatsAppRedirect,
+} from '../../lib/format';
 import type { InertiaSharedProps, PublicVehicle } from '../../types/showroom';
 import { Button, Input, Modal, Textarea } from '../ui/primitives';
 
@@ -18,25 +23,30 @@ interface InquiryFormData {
   vehicle_id: number | null;
   source: 'Website WA';
   notes: string;
+  whatsapp_consent: boolean;
+  website: string;
 }
 
 export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalProps) {
   const { settings } = usePage<InertiaSharedProps>().props;
+  const activeVehicleId = vehicle && vehicle.status !== 'SOLD' ? Number(vehicle.id) : null;
 
   const vehicleLabel = vehicle
     ? `${vehicle.brand} ${vehicle.model} ${vehicle.variant} (${vehicle.year})`
     : 'Konsultasi Umum Showroom';
 
   const defaultNotes = vehicle
-    ? buildWhatsAppMessage(vehicle, undefined, settings.whatsappNumber).message
-    : `Halo ${settings.picName} (${settings.brandName}), saya ingin konsultasi mengenai unit mobil bekas yang tersedia.`;
+    ? buildWhatsAppMessage(vehicle, undefined, settings.whatsappNumber, settings.address).message
+    : 'Saya ingin konsultasi mengenai unit mobil bekas yang tersedia.';
 
   const { data, setData, post, processing, errors, reset, clearErrors } = useForm<InquiryFormData>({
     customer_name: '',
     phone: '',
-    vehicle_id: vehicle ? Number(vehicle.id) : null,
+    vehicle_id: activeVehicleId,
     source: 'Website WA',
     notes: defaultNotes,
+    whatsapp_consent: false,
+    website: '',
   });
 
   useEffect(() => {
@@ -44,20 +54,37 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
     clearErrors();
     setData((prev) => ({
       ...prev,
-      vehicle_id: vehicle ? Number(vehicle.id) : null,
+      vehicle_id: activeVehicleId,
       source: 'Website WA',
       notes: defaultNotes,
+      whatsapp_consent: false,
+      website: '',
     }));
-  }, [open, vehicle?.id, defaultNotes]);
+  }, [open, activeVehicleId, defaultNotes]);
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const submittedName = data.customer_name.trim();
+    const submittedNotes = data.notes.trim();
+    const vehicleUrl = vehicle ? buildVehiclePublicUrl(vehicle.slug) : '';
+    const waMessage = [
+      `Halo Admin ${settings.brandName},`,
+      `Nama: ${submittedName}`,
+      vehicle ? `Unit: ${vehicleLabel}` : null,
+      submittedNotes ? `\n${submittedNotes}` : null,
+      vehicleUrl ? `\nLink unit: ${vehicleUrl}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const waUrl = buildAdminWhatsAppUrl(settings.whatsappNumber, waMessage);
+
     post('/inquiries', {
       preserveScroll: true,
       onSuccess: () => {
-        reset('customer_name', 'phone');
+        reset('customer_name', 'phone', 'whatsapp_consent', 'website');
         clearErrors();
         onClose();
+        openWhatsAppRedirect(waUrl);
       },
     });
   };
@@ -66,10 +93,23 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
     <Modal
       open={open}
       onClose={onClose}
-      title={`Kirim Pesan ke Admin (${settings.picName})`}
+      title={`Kirim Pesan ke Admin ${settings.brandName}`}
       subtitle={vehicle ? vehicleLabel : `${settings.brandName} Padang · Balasan via WhatsApp`}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="sr-only" aria-hidden="true">
+          <label htmlFor="inquiry-website">Website</label>
+          <input
+            id="inquiry-website"
+            name="website"
+            type="text"
+            tabIndex={-1}
+            autoComplete="off"
+            value={data.website}
+            onChange={(e) => setData('website', e.target.value)}
+          />
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="inquiry-name">Nama Anda *</label>
@@ -124,10 +164,23 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
           )}
         </div>
 
-        <p className="text-[11px] leading-relaxed text-zinc-500">
-          Pesan langsung masuk ke <strong>Web Admin</strong> beserta notifikasi perangkat. Admin kami akan
-          menghubungi Anda kembali melalui nomor WhatsApp yang dicantumkan.
-        </p>
+        <div>
+          <label className="flex items-start gap-2.5 text-xs font-medium text-zinc-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              required
+              checked={data.whatsapp_consent}
+              onChange={(e) => setData('whatsapp_consent', e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 accent-[#0D0D0F]"
+            />
+            <span>Saya setuju dihubungi via WhatsApp oleh tim {settings.brandName} Padang.</span>
+          </label>
+          {errors.whatsapp_consent && (
+            <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626] dark:text-red-400">
+              {errors.whatsapp_consent}
+            </p>
+          )}
+        </div>
 
         <div className="flex justify-end gap-2 pt-1">
           <Button type="button" variant="outline" disabled={processing} onClick={onClose}>
@@ -135,7 +188,7 @@ export function AdminInquiryModal({ open, onClose, vehicle }: AdminInquiryModalP
           </Button>
           <Button type="submit" variant="primary" disabled={processing}>
             <Send className="h-4 w-4" />
-            {processing ? 'Mengirim...' : 'Kirim Pesan ke Admin'}
+            {processing ? 'Mengirim...' : 'Kirim & Lanjut ke WhatsApp'}
           </Button>
         </div>
       </form>

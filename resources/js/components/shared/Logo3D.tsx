@@ -7,12 +7,6 @@ interface Logo3DProps {
   spinOnScroll?: boolean;
 }
 
-const DEPTH_SLICES = [
-  { z: '-1.5px', filter: 'brightness-[0.3] contrast-150' },
-  { z: '0px', filter: 'brightness-[0.42] contrast-125' },
-  { z: '1.5px', filter: 'brightness-[0.55] contrast-125' },
-];
-
 export function Logo3D({
   className = 'h-[30px] sm:h-10',
   alt = 'MOBILBAGUS Logo',
@@ -21,11 +15,11 @@ export function Logo3D({
   const prefersReduced = useReducedMotion();
   const { scrollY } = useScroll();
 
-  const rawRotateY = useTransform(scrollY, (y) => (spinOnScroll && !prefersReduced ? (y / 420) * 360 : 0));
-  const rotateY = useSpring(rawRotateY, { stiffness: 130, damping: 22, mass: 0.45 });
-  const rotateX = useTransform(rotateY, (deg) =>
-    spinOnScroll && !prefersReduced ? Math.sin((deg * Math.PI) / 180) * 9 : 0,
-  );
+  // Smooth ±18deg 3D tilt on scroll so the emblem stays legible instead of edge-on
+  const rawRotateY = useTransform(scrollY, (y) => (spinOnScroll && !prefersReduced ? Math.sin(y / 140) * 18 : 0));
+  const rotateY = useSpring(rawRotateY, { stiffness: 140, damping: 24, mass: 0.45 });
+  const rawRotateX = useTransform(scrollY, (y) => (spinOnScroll && !prefersReduced ? Math.cos(y / 180) * 6 : 0));
+  const rotateX = useSpring(rawRotateX, { stiffness: 140, damping: 24, mass: 0.45 });
 
   return (
     <div className={cn('relative inline-flex items-center [perspective:750px]', className)}>
@@ -37,36 +31,21 @@ export function Logo3D({
         }}
         className="relative h-full will-change-transform"
       >
-        {/* Back chrome face so 360deg spin remains crisp from behind */}
+        {/* Subtle metallic depth shadow slice behind the front emblem */}
         <img
           src="/mobilbagus-logo.png"
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain brightness-95 [backface-visibility:hidden]"
-          style={{ transform: 'translateZ(-2.5px) rotateY(180deg)' }}
+          className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain brightness-[0.45] contrast-125"
+          style={{ transform: 'translateZ(-1.5px)' }}
         />
-
-        {/* Extruded metallic core slices for 3D edge thickness */}
-        {DEPTH_SLICES.map((slice) => (
-          <img
-            key={slice.z}
-            src="/mobilbagus-logo.png"
-            alt=""
-            aria-hidden="true"
-            className={cn(
-              'pointer-events-none absolute inset-0 h-full w-full select-none object-contain',
-              slice.filter,
-            )}
-            style={{ transform: `translateZ(${slice.z})` }}
-          />
-        ))}
 
         {/* Front chrome emblem face (sets intrinsic box width/height) */}
         <img
           src="/mobilbagus-logo.png"
           alt={alt}
-          className="relative block h-full w-auto select-none object-contain brightness-110 drop-shadow-[0_2px_8px_rgba(255,255,255,0.22)] [backface-visibility:hidden]"
-          style={{ transform: 'translateZ(2.5px)' }}
+          className="relative block h-full w-auto select-none object-contain brightness-110 drop-shadow-[0_2px_8px_rgba(255,255,255,0.22)]"
+          style={{ transform: 'translateZ(1.5px)' }}
         />
       </motion.div>
     </div>

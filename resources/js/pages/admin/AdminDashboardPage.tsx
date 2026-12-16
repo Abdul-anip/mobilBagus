@@ -60,9 +60,19 @@ const WIB_YEAR_MONTH_FMT = new Intl.DateTimeFormat('en-CA', {
 
 type DashboardTab = 'history' | 'payment';
 
+interface TopSellingModelItem {
+  brand: string;
+  model: string;
+  label: string;
+  soldCount: number;
+  readyCount: number;
+  avgDays: number;
+}
+
 export function AdminDashboardPage({
   kpis,
   paymentBreakdown,
+  topSellingModels,
   transactions,
   transactionsPagination,
   period,
@@ -75,6 +85,7 @@ export function AdminDashboardPage({
 }: {
   kpis: AdminDashboardKpis;
   paymentBreakdown: PaymentBreakdownItem[];
+  topSellingModels: TopSellingModelItem[];
   transactions: AdminSaleTransaction[];
   transactionsPagination: DashboardPagination;
   period: string | null;
@@ -86,6 +97,7 @@ export function AdminDashboardPage({
   canExportCsv: boolean;
 }) {
   const { props } = usePage<InertiaSharedProps>();
+  const financialCostsEnabled = props.adminFeatures?.financialCostsEnabled ?? true;
   const [mobileTab, setMobileTab] = useState<DashboardTab>('history');
   const [expandedTxId, setExpandedTxId] = useState<string | null>(null);
   const [editingTx, setEditingTx] = useState<AdminSaleTransaction | null>(null);
@@ -95,6 +107,10 @@ export function AdminDashboardPage({
   const totalNetMargin = kpis.totalNetMargin ?? 0;
   const totalPurchaseCost = kpis.totalPurchaseCost ?? 0;
   const totalReconditioningCost = kpis.totalReconditioningCost ?? 0;
+  const avgDealPrice =
+    kpis.soldTransactionsCount > 0
+      ? Math.round(totalRevenue / kpis.soldTransactionsCount)
+      : 0;
 
   const marginPercent =
     showCosts && totalRevenue > 0
@@ -126,6 +142,9 @@ export function AdminDashboardPage({
   const exportUrl = period
     ? `/admin/transactions/export?period=${encodeURIComponent(period)}`
     : '/admin/transactions/export';
+  const exportPdfUrl = period
+    ? `/admin/transactions/export-pdf?period=${encodeURIComponent(period)}`
+    : '/admin/transactions/export-pdf';
 
   const handlePeriodChange = (nextPeriod: string) => {
     router.get(
@@ -156,7 +175,9 @@ export function AdminDashboardPage({
               Dashboard Showroom
             </h1>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Ringkasan omzet, profit bersih, stok siap jual, leads baru, dan riwayat transaksi.
+              {financialCostsEnabled
+                ? 'Ringkasan omzet, profit bersih, stok siap jual, leads baru, dan riwayat transaksi.'
+                : 'Ringkasan omzet, stok siap jual, leads baru, dan riwayat transaksi.'}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -174,14 +195,24 @@ export function AdminDashboardPage({
               ))}
             </select>
             {canExportCsv && (
-              <a
-                href={exportUrl}
-                className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/30 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:ring-white/30"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="sm:hidden">CSV</span>
-                <span className="hidden sm:inline">Ekspor CSV</span>
-              </a>
+              <>
+                <a
+                  href={exportUrl}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/30 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:ring-white/30"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="sm:hidden">CSV</span>
+                  <span className="hidden sm:inline">Ekspor CSV</span>
+                </a>
+                <a
+                  href={exportPdfUrl}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0D0D0F] px-3 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/30 dark:bg-white dark:text-[#0D0D0F] dark:hover:bg-zinc-200 dark:focus-visible:ring-white/30"
+                >
+                  <ReceiptText className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="sm:hidden">PDF</span>
+                  <span className="hidden sm:inline">Ekspor PDF</span>
+                </a>
+              </>
             )}
           </div>
         </div>
@@ -220,46 +251,76 @@ export function AdminDashboardPage({
                 )}
               </div>
               <p className="mt-0.5 text-[10px] text-zinc-400 tabular-nums">
-                Aset stok aktif {formatCompactRupiah(kpis.totalStockValue)}
+                {financialCostsEnabled
+                  ? `Aset stok aktif ${formatCompactRupiah(kpis.totalStockValue)}`
+                  : `${kpis.soldTransactionsCount} transaksi selesai`}
               </p>
             </div>
 
-            <div className="min-w-0 rounded-xl border border-white/10 bg-white/5 p-3 sm:p-4">
-              <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-300">
-                <span className="truncate">Net Margin</span>
-                {showCosts ? (
-                  <TrendingUp className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
-                ) : (
-                  <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+            {financialCostsEnabled ? (
+              <div className="min-w-0 rounded-xl border border-white/10 bg-white/5 p-3 sm:p-4">
+                <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-300">
+                  <span className="truncate">Net Margin</span>
+                  {showCosts ? (
+                    <TrendingUp className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                  )}
+                </div>
+                <div
+                  className={cn(
+                    'mt-1 font-display text-lg sm:text-2xl font-extrabold tabular-nums',
+                    showCosts
+                      ? totalNetMargin >= 0
+                        ? 'text-emerald-400'
+                        : 'text-red-400'
+                      : 'text-zinc-400',
+                  )}
+                >
+                  {showCosts ? (
+                    <AnimatedNumber value={totalNetMargin} formatter={formatCompactRupiah} />
+                  ) : (
+                    'Terkunci'
+                  )}
+                </div>
+                {showCosts && (
+                  <p className="mt-0.5 text-[10px] text-emerald-300/90 tabular-nums">
+                    {totalNetMargin >= 0 ? '+' : ''}
+                    {marginPercent}% dari omzet
+                  </p>
                 )}
               </div>
-              <div
-                className={cn(
-                  'mt-1 font-display text-lg sm:text-2xl font-extrabold tabular-nums',
-                  showCosts
-                    ? totalNetMargin >= 0
-                      ? 'text-emerald-400'
-                      : 'text-red-400'
-                    : 'text-zinc-400',
-                )}
-              >
-                {showCosts ? (
-                  <AnimatedNumber value={totalNetMargin} formatter={formatCompactRupiah} />
-                ) : (
-                  'Terkunci'
-                )}
-              </div>
-              {showCosts && (
-                <p className="mt-0.5 text-[10px] text-emerald-300/90 tabular-nums">
-                  {totalNetMargin >= 0 ? '+' : ''}
-                  {marginPercent}% dari omzet
+            ) : (
+              <div className="min-w-0 rounded-xl border border-white/10 bg-white/5 p-3 sm:p-4">
+                <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-300">
+                  <span className="truncate">Rata-rata Deal</span>
+                  {showSalesSummary ? (
+                    <TrendingUp className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                  )}
+                </div>
+                <div
+                  className={cn(
+                    'mt-1 font-display text-lg sm:text-2xl font-extrabold tabular-nums',
+                    showSalesSummary ? 'text-white' : 'text-zinc-400',
+                  )}
+                >
+                  {showSalesSummary ? (
+                    <AnimatedNumber value={avgDealPrice} formatter={formatCompactRupiah} />
+                  ) : (
+                    'Terkunci'
+                  )}
+                </div>
+                <p className="mt-0.5 text-[10px] text-zinc-400 tabular-nums">
+                  {kpis.soldTransactionsCount > 0 ? 'Per unit terjual' : 'Belum ada transaksi'}
                 </p>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 4-Card 2x2 Operational Shortcuts + Cost Base Strip */}
+        {/* 4-Card 2x2 Operational Shortcuts + Financial/Sales Strip */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
           <Link
             href="/admin/inventory"
@@ -305,51 +366,100 @@ export function AdminDashboardPage({
             </div>
           </Link>
 
-          <Card className="flex flex-col justify-between p-3.5">
-            <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
-              <span className="font-medium leading-tight">HPP Unit Terjual</span>
-              {showCosts ? (
-                <Wallet className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
-              ) : (
-                <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
-              )}
-            </div>
-            <div className="mt-2">
-              <div className="font-display text-lg sm:text-2xl font-extrabold text-zinc-900 tabular-nums dark:text-white">
-                {showCosts ? (
-                  <AnimatedNumber value={totalPurchaseCost} formatter={formatCompactRupiah} />
-                ) : (
-                  <span className="text-zinc-400">Terkunci</span>
-                )}
-              </div>
-              <p className="mt-0.5 text-[10px] sm:text-[11px] leading-tight text-zinc-500 dark:text-zinc-400">
-                Modal unit terjual ({periodLabel})
-              </p>
-            </div>
-          </Card>
+          {financialCostsEnabled ? (
+            <>
+              <Card className="flex flex-col justify-between p-3.5">
+                <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="font-medium leading-tight">HPP Unit Terjual</span>
+                  {showCosts ? (
+                    <Wallet className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="mt-2">
+                  <div className="font-display text-lg sm:text-2xl font-extrabold text-zinc-900 tabular-nums dark:text-white">
+                    {showCosts ? (
+                      <AnimatedNumber value={totalPurchaseCost} formatter={formatCompactRupiah} />
+                    ) : (
+                      <span className="text-zinc-400">Terkunci</span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[10px] sm:text-[11px] leading-tight text-zinc-500 dark:text-zinc-400">
+                    Modal unit terjual ({periodLabel})
+                  </p>
+                </div>
+              </Card>
 
-          <Card className="flex flex-col justify-between p-3.5">
-            <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
-              <span className="font-medium leading-tight">Rekondisi / QC</span>
-              {showCosts ? (
-                <ReceiptText className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              ) : (
-                <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
-              )}
-            </div>
-            <div className="mt-2">
-              <div className="font-display text-lg sm:text-2xl font-extrabold text-zinc-900 tabular-nums dark:text-white">
-                {showCosts ? (
-                  <AnimatedNumber value={totalReconditioningCost} formatter={formatCompactRupiah} />
-                ) : (
-                  <span className="text-zinc-400">Terkunci</span>
-                )}
-              </div>
-              <p className="mt-0.5 text-[10px] sm:text-[11px] leading-tight text-zinc-500 dark:text-zinc-400">
-                Biaya salon & cek
-              </p>
-            </div>
-          </Card>
+              <Card className="flex flex-col justify-between p-3.5">
+                <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="font-medium leading-tight">Rekondisi / QC</span>
+                  {showCosts ? (
+                    <ReceiptText className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  ) : (
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="mt-2">
+                  <div className="font-display text-lg sm:text-2xl font-extrabold text-zinc-900 tabular-nums dark:text-white">
+                    {showCosts ? (
+                      <AnimatedNumber value={totalReconditioningCost} formatter={formatCompactRupiah} />
+                    ) : (
+                      <span className="text-zinc-400">Terkunci</span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[10px] sm:text-[11px] leading-tight text-zinc-500 dark:text-zinc-400">
+                    Biaya salon & cek
+                  </p>
+                </div>
+              </Card>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/admin/inventory"
+                className="group flex flex-col justify-between rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors hover:border-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/25 dark:border-zinc-800 dark:bg-[#18181B] dark:hover:border-zinc-700"
+              >
+                <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="font-medium leading-tight">Nilai Stok</span>
+                  <Wallet className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                </div>
+                <div className="mt-2">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span className="font-display text-lg sm:text-2xl font-extrabold text-zinc-900 tabular-nums dark:text-white">
+                      <AnimatedNumber value={kpis.totalStockValue} formatter={formatCompactRupiah} />
+                    </span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+                  </div>
+                  <p className="mt-0.5 text-[10px] sm:text-[11px] leading-tight text-zinc-500 tabular-nums dark:text-zinc-400">
+                    {kpis.activeVehiclesCount} unit aktif
+                  </p>
+                </div>
+              </Link>
+
+              <Link
+                href="/admin/analitik"
+                className="group flex flex-col justify-between rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.03)] transition-colors hover:border-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/25 dark:border-zinc-800 dark:bg-[#18181B] dark:hover:border-zinc-700"
+              >
+                <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="font-medium leading-tight">Unit Terjual</span>
+                  <TrendingUp className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                </div>
+                <div className="mt-2">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span className="font-display text-lg sm:text-2xl font-extrabold text-zinc-900 tabular-nums dark:text-white">
+                      {kpis.soldTransactionsCount}
+                      <span className="ml-1 text-xs font-semibold text-zinc-500">Unit</span>
+                    </span>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
+                  </div>
+                  <p className="mt-0.5 text-[10px] sm:text-[11px] leading-tight text-zinc-500 dark:text-zinc-400">
+                    {periodLabel}
+                  </p>
+                </div>
+              </Link>
+            </>
+          )}
         </div>
 
         {/* Mobile Segmented Control (< lg) */}
@@ -384,18 +494,18 @@ export function AdminDashboardPage({
                 : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white',
             )}
           >
-            Metode Bayar
+            Ringkasan
           </button>
         </div>
 
-        {/* Payment Breakdown + Grouped Transaction History */}
-        <div className="grid gap-4 lg:grid-cols-12 sm:gap-5">
-          <Card
-            className={cn(
-              'p-4 sm:p-5 lg:col-span-4',
-              mobileTab === 'payment' ? 'block' : 'hidden lg:block',
-            )}
-          >
+        {/* Middle Visual Insights: Payment Breakdown + Top Selling Models */}
+        <div
+          className={cn(
+            'grid gap-4 lg:grid-cols-12 sm:gap-5',
+            mobileTab === 'payment' ? 'grid' : 'hidden lg:grid',
+          )}
+        >
+          <Card className="p-4 sm:p-5 lg:col-span-5">
             <h2 className="font-display text-sm sm:text-base font-bold text-zinc-900 dark:text-white">
               Komposisi Pembayaran
             </h2>
@@ -471,13 +581,118 @@ export function AdminDashboardPage({
             )}
           </Card>
 
-          {/* Transaction History */}
-          <div
-            className={cn(
-              'lg:col-span-8',
-              mobileTab === 'history' ? 'block' : 'hidden lg:block',
-            )}
-          >
+          <Card className="flex flex-col justify-between p-4 sm:p-5 lg:col-span-7">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm sm:text-base font-bold text-zinc-900 dark:text-white">
+                    Model Terlaris &amp; Status Stok
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Perbandingan penjualan terbanyak vs stok READY ({periodLabel})
+                  </p>
+                </div>
+                <Link
+                  href="/admin/analitik"
+                  className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-zinc-600 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/30 dark:text-zinc-400 dark:hover:text-white dark:focus-visible:ring-white/30"
+                >
+                  <span>Analitik</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+
+              {topSellingModels.length === 0 ? (
+                <div className="mt-6 rounded-xl border border-dashed border-zinc-200 py-10 text-center text-xs text-zinc-400 dark:border-zinc-800">
+                  Belum ada penjualan pada periode ini.
+                </div>
+              ) : (
+                (() => {
+                  const maxSold = Math.max(...topSellingModels.map((m) => m.soldCount), 1);
+                  const restockCount = topSellingModels.filter((m) => m.readyCount === 0).length;
+                  return (
+                    <>
+                      <div className="mt-4 space-y-2.5">
+                        {topSellingModels.map((item, idx) => {
+                          const needsRestock = item.readyCount === 0;
+                          const lowStock = item.readyCount === 1;
+                          const barWidth = Math.max(12, Math.round((item.soldCount / maxSold) * 100));
+                          return (
+                            <Link
+                              key={`${item.brand}-${item.model}`}
+                              href="/admin/inventory"
+                              className="group block rounded-xl bg-zinc-50 px-3.5 py-2.5 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/25 dark:bg-zinc-900/70 dark:hover:bg-zinc-800/80 dark:focus-visible:ring-white/25"
+                            >
+                              <div className="flex items-center justify-between gap-2.5">
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white text-[10px] font-bold text-zinc-700 ring-1 ring-zinc-200/80 tabular-nums dark:bg-zinc-800 dark:text-zinc-200 dark:ring-zinc-700">
+                                    {idx + 1}
+                                  </span>
+                                  <span className="truncate text-xs sm:text-sm font-semibold text-zinc-900 dark:text-white">
+                                    {item.label}
+                                  </span>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <span className="text-xs font-bold text-zinc-900 tabular-nums dark:text-white">
+                                    {item.soldCount} terjual
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums',
+                                      needsRestock
+                                        ? 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300'
+                                        : lowStock
+                                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
+                                          : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+                                    )}
+                                  >
+                                    {needsRestock ? '0 Ready · Restock' : `${item.readyCount} Ready`}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="mt-2 flex items-center gap-3">
+                                <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-200/80 dark:bg-zinc-800">
+                                  <div
+                                    className={cn(
+                                      'h-full rounded-full transition-all',
+                                      needsRestock
+                                        ? 'bg-red-500 dark:bg-red-400'
+                                        : 'bg-[#0D0D0F] dark:bg-zinc-100',
+                                    )}
+                                    style={{ width: `${barWidth}%` }}
+                                  />
+                                </div>
+                                <span className="shrink-0 text-[10px] font-medium text-zinc-500 tabular-nums dark:text-zinc-400">
+                                  rata-rata {item.avgDays} hr
+                                </span>
+                              </div>
+                            </Link>
+                          );
+                        })}
+                      </div>
+
+                      {restockCount > 0 && (
+                        <div className="mt-3.5 flex items-center justify-between gap-2 rounded-xl border border-red-200/80 bg-red-50/70 px-3 py-2 text-[11px] text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                          <span className="font-medium">
+                            {restockCount} model terlaris sedang kosong stok READY — prioritas kulakan.
+                          </span>
+                          <Link
+                            href="/admin/inventory"
+                            className="shrink-0 font-semibold underline underline-offset-2 hover:text-red-950 dark:hover:text-red-200"
+                          >
+                            Cek Stok
+                          </Link>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()
+              )}
+            </div>
+          </Card>
+        </div>
+
+        {/* Bottom Full-Width Transaction History */}
+        <div className={cn(mobileTab === 'history' ? 'block' : 'hidden lg:block')}>
             {/* Mobile Grouped-by-Month Compact Ledger (< md) */}
             <div className="space-y-4 md:hidden">
               {transactionsByMonth.length === 0 ? (
@@ -802,7 +1017,6 @@ export function AdminDashboardPage({
                 </div>
               </div>
             )}
-          </div>
         </div>
 
         {/* Transaction Edit & Audit-Safe Revert Modals */}

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   getCurrentPushEndpoint,
   getNotificationStatus,
-  notifyAdminDevice,
   readCsrfHeaders,
   registerAdminServiceWorker,
   requestNotificationPermission,
@@ -39,45 +38,6 @@ describe('pwa helpers', () => {
 
     expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
     expect(result).toBe(registration);
-  });
-
-  it('dispatches OS notification via Service Worker when permission is granted', async () => {
-    const showNotification = vi.fn().mockResolvedValue(undefined);
-    const result = await notifyAdminDevice(
-      {
-        title: 'Pesan Baru dari Budi',
-        body: 'Tertarik Honda CR-V Turbo 2021',
-        url: '/admin/leads',
-      },
-      {
-        permission: 'granted',
-        getRegistration: async () => ({ showNotification } as unknown as ServiceWorkerRegistration),
-      },
-    );
-
-    expect(result).toBe(true);
-    expect(showNotification).toHaveBeenCalledWith(
-      'Pesan Baru dari Budi',
-      expect.objectContaining({
-        body: 'Tertarik Honda CR-V Turbo 2021',
-        icon: '/icons/icon-192.png',
-        data: { url: '/admin/leads' },
-      }),
-    );
-  });
-
-  it('does not dispatch notification when permission is not granted', async () => {
-    const showNotification = vi.fn();
-    const result = await notifyAdminDevice(
-      { title: 'Test', body: 'Body' },
-      {
-        permission: 'denied',
-        getRegistration: async () => ({ showNotification } as unknown as ServiceWorkerRegistration),
-      },
-    );
-
-    expect(result).toBe(false);
-    expect(showNotification).not.toHaveBeenCalled();
   });
 
   it('converts URL-safe base64 VAPID public key to Uint8Array', () => {
@@ -237,5 +197,48 @@ describe('pwa helpers', () => {
     const headers = init.headers as Record<string, string>;
     expect(headers['X-XSRF-TOKEN']).toBe('fresh-cookie-token==');
     expect(headers['X-CSRF-TOKEN']).toBeUndefined();
+  });
+
+  it('distinguishes browser push_service_error from HTTP server_error with details', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const pushError = await subscribeAdminPush('SGVsbG8td29ybGQ', {
+      notifApi: { permission: 'granted' },
+      getRegistration: async () => ({
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue(null),
+          subscribe: vi.fn().mockRejectedValue(Object.assign(new Error('push service error'), { name: 'AbortError' })),
+        },
+      }),
+    });
+    expect(pushError).toEqual({
+      ok: false,
+      reason: 'push_service_error',
+      detail: 'AbortError: push service error',
+    });
+
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/device-419';
+    const serverError = await subscribeAdminPush('SGVsbG8td29ybGQ', {
+      notifApi: { permission: 'granted' },
+      getRegistration: async () => ({
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue({
+            endpoint,
+            toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }),
+            unsubscribe: vi.fn(),
+          }),
+          subscribe: vi.fn(),
+        },
+      }),
+      fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 419 } as Response) as unknown as typeof fetch,
+      csrfHeaders: { 'X-XSRF-TOKEN': 'tok' },
+    });
+    expect(serverError).toEqual({
+      ok: false,
+      reason: 'server_error',
+      detail: 'HTTP 419',
+    });
+
+    errorSpy.mockRestore();
   });
 });

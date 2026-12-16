@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  buildAdminWhatsAppUrl,
+  buildVehiclePublicUrl,
   buildWhatsAppMessage,
   calculateCreditEstimate,
   canViewFinancialCosts,
@@ -11,6 +13,7 @@ import {
   formatRupiah,
   INDONESIAN_PLATE_REGEX,
   normalizePlateInput,
+  openWhatsAppRedirect,
   parseDigitsId,
 } from './format';
 
@@ -63,18 +66,33 @@ describe('format and calculation utilities', () => {
     expect(Number.isNaN(zeroRes.monthlyInstallment)).toBe(false);
   });
 
-  it('builds a prefilled WhatsApp URL to Putra MOBILBAGUS', () => {
-    const result = buildWhatsAppMessage({
-      brand: 'Toyota',
-      model: 'Rush',
-      variant: '1.5 G AT',
-      year: 2021,
-      priceCash: 228000000,
-      plateCode: 'BA',
-    });
+  it('builds a dynamic WhatsApp message without hardcoded PIC name or static address', () => {
+    const result = buildWhatsAppMessage(
+      {
+        brand: 'Toyota',
+        model: 'Rush',
+        variant: '1.5 G AT',
+        year: 2021,
+        priceCash: 228000000,
+        plateCode: 'BA 1234 XY',
+      },
+      undefined,
+      '628126718086',
+      'Jl. Khatib Sulaiman No. 10, Padang',
+    );
     expect(result.url).toContain('https://wa.me/628126718086?text=');
     expect(result.message).toContain('Toyota Rush 1.5 G AT (2021)');
     expect(result.message).toContain('Rp228.000.000');
+    expect(result.message).toContain('Jl. Khatib Sulaiman No. 10, Padang');
+    expect(result.message).not.toContain('Putra');
+    expect(result.message).not.toMatch(/^Halo/i);
+  });
+
+  it('builds a public vehicle URL for WhatsApp Open Graph card preview', () => {
+    expect(buildVehiclePublicUrl('toyota-avanza-2022', 'https://mobilbagus.id/')).toBe(
+      'https://mobilbagus.id/mobil/toyota-avanza-2022',
+    );
+    expect(buildVehiclePublicUrl('', 'https://mobilbagus.id')).toBe('');
   });
 
   it('builds a price-free similar-unit message when priceCash is null (SOLD)', () => {
@@ -141,5 +159,21 @@ describe('format and calculation utilities', () => {
     expect(INDONESIAN_PLATE_REGEX.test(normalizePlateInput('ba 1234 xy'))).toBe(true);
     expect(INDONESIAN_PLATE_REGEX.test(normalizePlateInput('BA'))).toBe(false);
     expect(INDONESIAN_PLATE_REGEX.test(normalizePlateInput('BA 1234'))).toBe(false);
+  });
+
+  it('builds admin wa.me URL and falls back to location.assign when popup is blocked', () => {
+    const url = buildAdminWhatsAppUrl('+62 812-6718-086', 'Halo Admin\nSaya minat Avanza');
+    expect(url).toBe('https://wa.me/628126718086?text=Halo%20Admin%0ASaya%20minat%20Avanza');
+    expect(buildAdminWhatsAppUrl('', 'Halo')).toBe('');
+
+    const assign = vi.fn();
+    const openAllowed = vi.fn().mockReturnValue({} as Window);
+    expect(openWhatsAppRedirect(url, { open: openAllowed, location: { assign } as unknown as Location })).toBe(true);
+    expect(openAllowed).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer');
+    expect(assign).not.toHaveBeenCalled();
+
+    const openBlocked = vi.fn().mockReturnValue(null);
+    expect(openWhatsAppRedirect(url, { open: openBlocked, location: { assign } as unknown as Location })).toBe(true);
+    expect(assign).toHaveBeenCalledWith(url);
   });
 });

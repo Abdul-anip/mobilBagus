@@ -39,7 +39,6 @@ export interface InspectionCategory {
 export interface PublicVehicle {
   id: string;
   slug: string;
-  code: string;
   brand: string;
   model: string;
   variant: string;
@@ -59,14 +58,12 @@ export interface PublicVehicle {
   taxExpiry: string | null;
   taxStatus: 'Hidup' | 'Segera Jatuh Tempo';
   status: VehicleStatus;
-  daysInShowroom: number;
   inspectionScore: number;
   inspectionChecklist: InspectionCategory[];
   highlights: string[];
   description: string;
   photos: string[];
   featured: boolean;
-  createdAt: string;
   soldAt: string | null;
   buyerName: string | null;
   buyerQuote: string | null;
@@ -131,6 +128,25 @@ export interface PaymentBreakdownItem {
   pct: number;
 }
 
+export interface AdminStaffUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface VehicleTemplateItem {
+  id: number;
+  brand: string;
+  model: string;
+  variant: string;
+  transmission: TransmissionType | null;
+  bodyType: BodyType | null;
+  fuelType: FuelType | null;
+}
+
 export interface AdminVehicle {
   id: string;
   slug: string;
@@ -186,6 +202,15 @@ export interface AdminLeadVehiclePreview {
   status: VehicleStatus;
 }
 
+export interface AdminLeadHistoryEntry {
+  id: string;
+  action: string;
+  actorName: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  createdAt: string;
+}
+
 export interface AdminLead {
   id: string;
   customerName: string;
@@ -198,7 +223,17 @@ export interface AdminLead {
   notes: string;
   createdAt: string;
   updatedAt: string;
+  history?: AdminLeadHistoryEntry[];
   vehicle?: AdminLeadVehiclePreview | null;
+}
+
+export interface LeadsPagination {
+  currentPage: number;
+  lastPage: number;
+  perPage: number;
+  total: number;
+  prevPageUrl: string | null;
+  nextPageUrl: string | null;
 }
 
 export interface AdminActiveVehicleOption {
@@ -220,12 +255,20 @@ export interface AnalyticsVehicleClicks {
   id: string;
   label: string;
   clicks: number;
+  status: VehicleStatus;
 }
 
 export interface AnalyticsLeadChannel {
   channel: string;
   leads: number;
+  deals: number;
+  conversionRate: number;
   pct: number;
+}
+
+export interface AnalyticsPeriodOption {
+  value: string;
+  label: string;
 }
 
 export interface AuthUser {
@@ -235,10 +278,19 @@ export interface AuthUser {
   role: UserRole;
 }
 
+export interface DealPromptVehicle {
+  id: string;
+  label: string;
+  buyerName: string;
+  buyerPhone: string;
+  offerPrice: number | null;
+}
+
 export interface SharedFlash {
   success?: string | null;
   error?: string | null;
   retryAfter?: number | null;
+  dealPromptVehicle?: DealPromptVehicle | null;
 }
 
 export interface SharedNavCounts {
@@ -258,12 +310,17 @@ export interface ShowroomSettings {
   operatingHours: string;
 }
 
+export interface SharedAdminFeatures {
+  financialCostsEnabled: boolean;
+}
+
 export interface InertiaSharedProps {
   [key: string]: unknown;
   auth: {
     user: AuthUser | null;
   };
   settings: ShowroomSettings;
+  adminFeatures?: SharedAdminFeatures | null;
   navCounts: SharedNavCounts | null;
   flash: SharedFlash;
   vapidPublicKey: string | null;

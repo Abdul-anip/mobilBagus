@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { router, useForm as useInertiaForm, usePage } from '@inertiajs/react';
 import { useForm } from 'react-hook-form';
 import {
@@ -7,6 +7,8 @@ import {
   ChevronRight,
   ImagePlus,
   RotateCcw,
+  Search,
+  Sparkles,
   Star,
   X,
 } from 'lucide-react';
@@ -21,6 +23,7 @@ import {
   QC_CATEGORIES,
 } from '../../lib/format';
 import { compressImageToFile, MAX_VEHICLE_PHOTOS } from '../../lib/imageUpload';
+import { buildVehicleCatalog } from '../../lib/vehicleCatalog';
 import type {
   AdminSaleTransaction,
   AdminVehicle,
@@ -32,8 +35,18 @@ import type {
   PaymentMethod,
   TransmissionType,
   VehicleStatus,
+  VehicleTemplateItem,
 } from '../../types/showroom';
-import { Button, Input, Modal, RupiahInput, Select, Textarea } from '../ui/primitives';
+import {
+  Button,
+  type ComboboxOption,
+  Input,
+  Modal,
+  RupiahInput,
+  SearchableCombobox,
+  Select,
+  Textarea,
+} from '../ui/primitives';
 
 interface VehicleFormValues {
   brand: string;
@@ -117,25 +130,91 @@ function parseOptionalInt(val: string): number | null {
 export function VehicleFormModal({
   open,
   vehicle,
+  templates = [],
+  existingVehicles = [],
   onClose,
 }: {
   open: boolean;
   vehicle: AdminVehicle | null;
+  templates?: VehicleTemplateItem[];
+  existingVehicles?: AdminVehicle[];
   onClose: () => void;
 }) {
   const { props } = usePage<InertiaSharedProps>();
   const role = props.auth.user?.role ?? 'sales';
-  const showFinancials = canViewFinancialCosts(role);
+  const financialCostsEnabled = props.adminFeatures?.financialCostsEnabled ?? true;
+  const showFinancials = canViewFinancialCosts(role, financialCostsEnabled);
 
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
   const [photoEntries, setPhotoEntries] = useState<PhotoEntry[]>([]);
   const [formChecklist, setFormChecklist] = useState<InspectionCategory[]>(createBlankChecklist);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [templateQuery, setTemplateQuery] = useState('');
+  const [appliedTemplateLabel, setAppliedTemplateLabel] = useState<string | null>(null);
   const photoEntriesRef = useRef<PhotoEntry[]>([]);
   const statusManuallyChangedRef = useRef(false);
 
   const form = useForm<VehicleFormValues>({ defaultValues: DEFAULT_FORM_VALUES });
+
+  const catalog = useMemo(
+    () => buildVehicleCatalog(templates, existingVehicles),
+    [templates, existingVehicles],
+  );
+
+  const { templateOptions, templateMap } = useMemo(() => {
+    const map = new Map<string, VehicleTemplateItem>();
+    const options: ComboboxOption[] = catalog.templates.map((tpl) => {
+      const fullLabel = `${tpl.brand} ${tpl.model}${tpl.variant ? ` ${tpl.variant}` : ''}`;
+      map.set(fullLabel, tpl);
+      return {
+        value: fullLabel,
+        label: `${tpl.brand} ${tpl.model}`,
+        sublabel: tpl.variant || 'Varian standar',
+        badge: [tpl.bodyType, tpl.fuelType, tpl.transmission].filter(Boolean).join(' · '),
+        searchText: `${tpl.brand} ${tpl.model} ${tpl.variant} ${tpl.bodyType ?? ''} ${tpl.fuelType ?? ''} ${tpl.transmission ?? ''}`,
+      };
+    });
+    return { templateOptions: options, templateMap: map };
+  }, [catalog.templates]);
+
+  const watchedBrand = form.watch('brand');
+  const watchedModel = form.watch('model');
+  const watchedYear = form.watch('year');
+  const watchedVariant = form.watch('variant');
+  const watchedColor = form.watch('color');
+  const watchedPlateRegion = form.watch('plateRegion');
+  const watchedTaxStatus = form.watch('taxStatus');
+
+  const modelOptions = useMemo(
+    () => catalog.getModelsForBrand(watchedBrand),
+    [catalog, watchedBrand],
+  );
+  const variantOptions = useMemo(
+    () => catalog.getVariantsForModel(watchedBrand, watchedModel),
+    [catalog, watchedBrand, watchedModel],
+  );
+
+  const handleApplyTemplate = (option: ComboboxOption) => {
+    const tpl = templateMap.get(option.value);
+    if (!tpl) return;
+
+    form.setValue('brand', tpl.brand, { shouldDirty: true, shouldValidate: true });
+    form.setValue('model', tpl.model, { shouldDirty: true, shouldValidate: true });
+    form.setValue('variant', tpl.variant, { shouldDirty: true });
+    if (tpl.transmission) {
+      form.setValue('transmission', tpl.transmission, { shouldDirty: true, shouldValidate: true });
+    }
+    if (tpl.bodyType) {
+      form.setValue('bodyType', tpl.bodyType, { shouldDirty: true, shouldValidate: true });
+    }
+    if (tpl.fuelType) {
+      form.setValue('fuelType', tpl.fuelType, { shouldDirty: true, shouldValidate: true });
+    }
+
+    setAppliedTemplateLabel(option.value);
+    toast.success(`Template "${option.value}" diterapkan.`);
+  };
 
   useEffect(() => {
     photoEntriesRef.current = photoEntries;
@@ -159,6 +238,8 @@ export function VehicleFormModal({
 
     setWizardStep(1);
     setSubmitting(false);
+    setTemplateQuery('');
+    setAppliedTemplateLabel(null);
     statusManuallyChangedRef.current = false;
 
     if (vehicle) {
@@ -606,14 +687,49 @@ export function VehicleFormModal({
         {/* STEP 1: Data Inti + Detail Katalog (Opsional) + Upload Foto */}
         {wizardStep === 1 && (
           <div className="space-y-3.5">
+            {!vehicle && templateOptions.length > 0 && (
+              <div className="rounded-xl border border-zinc-200/90 bg-zinc-50/90 p-3 dark:border-zinc-800 dark:bg-zinc-900/70">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="veh-template-search"
+                    className="mb-0 inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
+                    Isi Cepat dari Data Master (Opsional)
+                  </label>
+                  {appliedTemplateLabel && (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      ✓ 6 field terisi
+                    </span>
+                  )}
+                </div>
+                <SearchableCombobox
+                  id="veh-template-search"
+                  value={templateQuery}
+                  onChange={(val) => {
+                    setTemplateQuery(val);
+                    if (val === '') setAppliedTemplateLabel(null);
+                  }}
+                  onSelectOption={handleApplyTemplate}
+                  options={templateOptions}
+                  allowCustom={false}
+                  leadingIcon={<Search className="h-4 w-4" />}
+                  placeholder="Cari mobil, mis. Innova Diesel, Brio RS, Avanza 1.5 G…"
+                  emptyHint="Tidak ditemukan di data master — silakan ketik manual di field bawah."
+                />
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="veh-brand">
                   Merek *
                 </label>
-                <Input
+                <SearchableCombobox
                   id="veh-brand"
-                  {...form.register('brand', { required: true })}
+                  value={watchedBrand}
+                  onChange={(val) => form.setValue('brand', val, { shouldDirty: true, shouldValidate: true })}
+                  options={catalog.brands}
                   placeholder="Toyota"
                 />
               </div>
@@ -621,9 +737,20 @@ export function VehicleFormModal({
                 <label htmlFor="veh-model">
                   Model / Tipe *
                 </label>
-                <Input
+                <SearchableCombobox
                   id="veh-model"
-                  {...form.register('model', { required: true })}
+                  value={watchedModel}
+                  onChange={(val) => form.setValue('model', val, { shouldDirty: true, shouldValidate: true })}
+                  onSelectOption={(opt) => {
+                    const meta = catalog.findModelMeta(form.getValues('brand'), opt.value);
+                    if (!form.getValues('bodyType') && meta.bodyType) {
+                      form.setValue('bodyType', meta.bodyType, { shouldDirty: true });
+                    }
+                    if (!form.getValues('fuelType') && meta.fuelType) {
+                      form.setValue('fuelType', meta.fuelType, { shouldDirty: true });
+                    }
+                  }}
+                  options={modelOptions}
                   placeholder="Avanza"
                 />
               </div>
@@ -634,14 +761,13 @@ export function VehicleFormModal({
                 <label htmlFor="veh-year">
                   Tahun *
                 </label>
-                <Input
+                <SearchableCombobox
                   id="veh-year"
-                  type="number"
                   inputMode="numeric"
-                  min={1980}
-                  max={2035}
+                  value={watchedYear}
+                  onChange={(val) => form.setValue('year', val, { shouldDirty: true, shouldValidate: true })}
+                  options={catalog.years}
                   placeholder="2021"
-                  {...form.register('year', { required: true })}
                 />
               </div>
               <div>
@@ -700,6 +826,7 @@ export function VehicleFormModal({
                 </label>
                 <Select
                   id="veh-status"
+                  disabled={role === 'qc'}
                   {...form.register('status', {
                     onChange: () => {
                       statusManuallyChangedRef.current = true;
@@ -822,9 +949,21 @@ export function VehicleFormModal({
                 <label htmlFor="veh-variant">
                   Varian
                 </label>
-                <Input
+                <SearchableCombobox
                   id="veh-variant"
-                  {...form.register('variant')}
+                  value={watchedVariant}
+                  onChange={(val) => form.setValue('variant', val, { shouldDirty: true })}
+                  onSelectOption={(opt) => {
+                    const tx = catalog.findVariantTransmission(
+                      form.getValues('brand'),
+                      form.getValues('model'),
+                      opt.value,
+                    );
+                    if (!form.getValues('transmission') && tx) {
+                      form.setValue('transmission', tx, { shouldDirty: true });
+                    }
+                  }}
+                  options={variantOptions}
                   placeholder="1.5 G AT"
                 />
               </div>
@@ -832,9 +971,11 @@ export function VehicleFormModal({
                 <label htmlFor="veh-color">
                   Warna
                 </label>
-                <Input
+                <SearchableCombobox
                   id="veh-color"
-                  {...form.register('color')}
+                  value={watchedColor}
+                  onChange={(val) => form.setValue('color', val, { shouldDirty: true })}
+                  options={catalog.colors}
                   placeholder="Putih Mutiara"
                 />
               </div>
@@ -845,21 +986,30 @@ export function VehicleFormModal({
                 <label htmlFor="veh-plate-region">
                   Wilayah Plat
                 </label>
-                <Input
+                <SearchableCombobox
                   id="veh-plate-region"
-                  {...form.register('plateRegion')}
+                  value={watchedPlateRegion}
+                  onChange={(val) => form.setValue('plateRegion', val, { shouldDirty: true })}
+                  options={catalog.plateRegions}
                   placeholder="Padang"
                 />
               </div>
               <div>
                 <label htmlFor="veh-tax-expiry">
-                  Jatuh Tempo Pajak
+                  {watchedTaxStatus === 'Segera Jatuh Tempo'
+                    ? 'Tanggal Mati / Jatuh Tempo Pajak (Opsional)'
+                    : 'Jatuh Tempo Pajak (Opsional)'}
                 </label>
                 <Input
                   id="veh-tax-expiry"
                   type="date"
                   {...form.register('taxExpiry')}
                 />
+                {watchedTaxStatus === 'Segera Jatuh Tempo' && (
+                  <p className="mt-1 text-[10px] text-zinc-400">
+                    Boleh dikosongkan; isi jika ingin mencatat pajak mati sejak kapan.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1189,7 +1339,8 @@ export function VehicleSaleModal({
 }) {
   const { props } = usePage<InertiaSharedProps>();
   const role = props.auth.user?.role ?? 'sales';
-  const showFinancials = canViewFinancials ?? canViewFinancialCosts(role);
+  const financialCostsEnabled = props.adminFeatures?.financialCostsEnabled ?? true;
+  const showFinancials = canViewFinancials ?? canViewFinancialCosts(role, financialCostsEnabled);
 
   const saleForm = useInertiaForm<SaleFormPayload>({
     buyer_name: '',
@@ -1433,7 +1584,8 @@ export function TransactionEditModal({
 }) {
   const { props } = usePage<InertiaSharedProps>();
   const role = props.auth.user?.role ?? 'sales';
-  const showFinancials = canViewFinancials ?? canViewFinancialCosts(role);
+  const financialCostsEnabled = props.adminFeatures?.financialCostsEnabled ?? true;
+  const showFinancials = canViewFinancials ?? canViewFinancialCosts(role, financialCostsEnabled);
 
   const editForm = useInertiaForm<SaleFormPayload>({
     buyer_name: '',

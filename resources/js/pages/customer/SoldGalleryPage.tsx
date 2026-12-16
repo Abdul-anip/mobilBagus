@@ -138,9 +138,7 @@ export default function SoldGalleryPage({ soldVehicles }: SoldGalleryPageProps) 
                   const isVisible = isCenter || isLeft || isRight;
 
                   const buyer = v.buyerName ?? `Pembeli ${settings.brandName}`;
-                  const quote =
-                    v.buyerQuote?.trim() ||
-                    `Terima kasih ${buyer} atas kepercayaannya kepada ${settings.brandName} Padang.`;
+                  const quote = v.buyerQuote?.trim() || null;
 
                   const animateState = isCenter
                     ? { x: '0%', y: 6, rotate: 0, scale: 1, opacity: 1 }
@@ -220,11 +218,18 @@ export default function SoldGalleryPage({ soldVehicles }: SoldGalleryPageProps) 
                         {/* Bottom Frosted-Glass Message Card (~60% translucency) + Action Pill */}
                         <div className="absolute inset-x-3.5 bottom-3.5 z-10 flex flex-col items-center gap-2">
                           <div className="w-full rounded-2xl border border-white/50 bg-white/60 p-3 shadow-[0_8px_24px_-6px_rgba(0,0,0,0.28)] backdrop-blur-lg backdrop-saturate-150">
-                            <p className="line-clamp-3 text-[11px] font-medium leading-snug text-[#0D0D0F] sm:text-xs">
-                              “{quote}”
-                            </p>
+                            {quote && (
+                              <p className="line-clamp-3 text-[11px] font-medium leading-snug text-[#0D0D0F] sm:text-xs">
+                                “{quote}”
+                              </p>
+                            )}
 
-                            <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/10 pt-2">
+                            <div
+                              className={cn(
+                                'flex items-center justify-between gap-2',
+                                quote && 'mt-2 border-t border-black/10 pt-2',
+                              )}
+                            >
                               <div className="min-w-0">
                                 <p className="truncate text-[11px] font-bold leading-tight text-[#0D0D0F]">
                                   {buyer}
@@ -234,7 +239,7 @@ export default function SoldGalleryPage({ soldVehicles }: SoldGalleryPageProps) 
                                 </p>
                               </div>
 
-                              <Quote className="h-3.5 w-3.5 shrink-0 text-zinc-900/35" aria-hidden="true" />
+                              {quote && <Quote className="h-3.5 w-3.5 shrink-0 text-zinc-900/35" aria-hidden="true" />}
                             </div>
                           </div>
 

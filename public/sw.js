@@ -11,6 +11,15 @@ self.addEventListener('activate', (event) => {
 // Network pass-through keeps PWA installable without stale-cache issues during prototype iteration.
 self.addEventListener('fetch', () => {});
 
+function sanitizeAdminUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '/admin/leads';
+  const trimmed = rawUrl.trim();
+  if (trimmed === '/admin' || (trimmed.startsWith('/admin/') && !trimmed.startsWith('//'))) {
+    return trimmed;
+  }
+  return '/admin/leads';
+}
+
 // Ready for future server-side VAPID Web Push payloads.
 self.addEventListener('push', (event) => {
   let payload = {
@@ -28,7 +37,7 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const targetUrl = (payload.data && payload.data.url) || payload.url || '/admin/leads';
+  const targetUrl = sanitizeAdminUrl((payload.data && payload.data.url) || payload.url);
 
   event.waitUntil(
     self.registration.showNotification(payload.title, {
@@ -43,7 +52,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/admin/leads';
+  const targetUrl = sanitizeAdminUrl(event.notification.data && event.notification.data.url);
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {

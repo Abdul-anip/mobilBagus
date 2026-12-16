@@ -126,31 +126,62 @@ export function calculateCreditEstimate(
   };
 }
 
+export function buildVehiclePublicUrl(
+  slug: string,
+  origin = typeof window !== 'undefined' ? window.location.origin : '',
+): string {
+  const cleanSlug = slug.trim();
+  const cleanOrigin = origin.trim().replace(/\/+$/, '');
+  if (!cleanSlug || !cleanOrigin) return '';
+  return `${cleanOrigin}/mobil/${encodeURIComponent(cleanSlug)}`;
+}
+
 export function buildWhatsAppMessage(
   vehicle: Pick<PublicVehicle, 'brand' | 'model' | 'variant' | 'year' | 'plateCode'> & {
     priceCash?: number | null;
   },
   customNote?: string,
-  waNumber = '628126718086',
+  waNumber = '',
+  address?: string,
 ): { url: string; message: string } {
   const unitLabel = `${vehicle.brand} ${vehicle.model} ${vehicle.variant} (${vehicle.year}) Plat ${vehicle.plateCode}`;
+  const locationLabel = address?.trim() || 'showroom';
   const baseLine =
     vehicle.priceCash != null
-      ? `Halo Bang Putra MOBILBAGUS Padang, saya tertarik dengan unit ${unitLabel} harga ${formatRupiah(vehicle.priceCash)}.`
-      : `Halo Bang Putra MOBILBAGUS Padang, saya tertarik mencari unit serupa ${unitLabel}.`;
+      ? `Saya tertarik dengan unit ${unitLabel} harga ${formatRupiah(vehicle.priceCash)}.`
+      : `Saya tertarik mencari unit serupa ${unitLabel}.`;
   const message = customNote?.trim()
     ? `${baseLine}\n\nCatatan: ${customNote.trim()}`
     : vehicle.priceCash != null
-      ? `${baseLine} Apakah unit masih tersedia untuk cek langsung di Jl. Belanti Raya No. 5?`
+      ? `${baseLine} Apakah unit masih tersedia untuk cek langsung di ${locationLabel}?`
       : `${baseLine} Apakah ada unit sejenis yang tersedia di showroom?`;
   return {
     message,
-    url: `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`,
+    url: waNumber ? buildAdminWhatsAppUrl(waNumber, message) : '',
   };
 }
 
-export function canViewFinancialCosts(role: UserRole): boolean {
-  return role === 'owner' || role === 'finance';
+export function buildAdminWhatsAppUrl(waNumber: string, message: string): string {
+  const digits = waNumber.replace(/\D/g, '');
+  const trimmed = message.trim();
+  if (!digits) return '';
+  return `https://wa.me/${digits}?text=${encodeURIComponent(trimmed)}`;
+}
+
+export function openWhatsAppRedirect(
+  url: string,
+  win: Pick<Window, 'open' | 'location'> | undefined = typeof window !== 'undefined' ? window : undefined,
+): boolean {
+  if (!url || !win) return false;
+  const popup = win.open(url, '_blank', 'noopener,noreferrer');
+  if (!popup) {
+    win.location.assign(url);
+  }
+  return true;
+}
+
+export function canViewFinancialCosts(role: UserRole, enabled = true): boolean {
+  return enabled && (role === 'owner' || role === 'finance');
 }
 
 export function slugifyVehicle(brand: string, model: string, year: number, idSuffix: string): string {

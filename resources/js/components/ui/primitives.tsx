@@ -1,6 +1,6 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
 import { cn, formatDigitsId, parseDigitsId } from '../../lib/format';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -118,6 +118,290 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ),
 );
 Select.displayName = 'Select';
+
+export interface ComboboxOption {
+  value: string;
+  label?: string;
+  sublabel?: string;
+  badge?: string;
+  searchText?: string;
+}
+
+export interface SearchableComboboxProps {
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSelectOption?: (option: ComboboxOption) => void;
+  options: Array<string | ComboboxOption>;
+  placeholder?: string;
+  allowCustom?: boolean;
+  emptyHint?: string;
+  maxSuggestions?: number;
+  leadingIcon?: React.ReactNode;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+  disabled?: boolean;
+  className?: string;
+}
+
+export function SearchableCombobox({
+  id,
+  value,
+  onChange,
+  onSelectOption,
+  options,
+  placeholder,
+  allowCustom = true,
+  emptyHint,
+  maxSuggestions = 40,
+  leadingIcon,
+  inputMode,
+  disabled = false,
+  className,
+}: SearchableComboboxProps) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listboxId = useId();
+
+  const normalizedOptions = useMemo<ComboboxOption[]>(
+    () =>
+      options.map((opt) =>
+        typeof opt === 'string'
+          ? { value: opt, label: opt }
+          : { ...opt, label: opt.label ?? opt.value },
+      ),
+    [options],
+  );
+
+  const filteredOptions = useMemo(() => {
+    const tokens = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matched =
+      tokens.length === 0
+        ? normalizedOptions
+        : normalizedOptions.filter((opt) => {
+            const hay = `${opt.label ?? ''} ${opt.sublabel ?? ''} ${opt.badge ?? ''} ${opt.value} ${opt.searchText ?? ''}`.toLowerCase();
+            return tokens.every((tok) => hay.includes(tok));
+          });
+    return matched.slice(0, maxSuggestions);
+  }, [normalizedOptions, value, maxSuggestions]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+        setActiveIndex(-1);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const commitOption = (option: ComboboxOption) => {
+    onChange(option.value);
+    onSelectOption?.(option);
+    setOpen(false);
+    setActiveIndex(-1);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setActiveIndex(0);
+      } else {
+        setActiveIndex((prev) => (prev + 1 < filteredOptions.length ? prev + 1 : 0));
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setActiveIndex(Math.max(0, filteredOptions.length - 1));
+      } else {
+        setActiveIndex((prev) => (prev > 0 ? prev - 1 : Math.max(0, filteredOptions.length - 1)));
+      }
+    } else if (e.key === 'Enter' && open) {
+      if (activeIndex >= 0 && filteredOptions[activeIndex]) {
+        e.preventDefault();
+        commitOption(filteredOptions[activeIndex]);
+      } else if (allowCustom) {
+        setOpen(false);
+      }
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault();
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  };
+
+  const trimmedValue = value.trim();
+  const hasExactMatch = normalizedOptions.some(
+    (opt) => opt.value.trim().toLowerCase() === trimmedValue.toLowerCase(),
+  );
+
+  return (
+    <div ref={containerRef} className="relative">
+      {leadingIcon && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-400"
+        >
+          {leadingIcon}
+        </span>
+      )}
+      <input
+        ref={inputRef}
+        id={id}
+        type="text"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listboxId}
+        aria-autocomplete="list"
+        autoComplete="off"
+        disabled={disabled}
+        inputMode={inputMode}
+        value={value}
+        placeholder={placeholder}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setActiveIndex(-1);
+        }}
+        onKeyDown={handleKeyDown}
+        className={cn(
+          FIELD_SURFACE_CLASS,
+          'h-11 sm:h-10 pr-14',
+          leadingIcon ? 'pl-9' : 'pl-3.5',
+          inputMode === 'numeric' && 'tabular-nums',
+          className,
+        )}
+      />
+      <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
+        {value !== '' && !disabled && (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Hapus isian"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              onChange('');
+              setOpen(true);
+              setActiveIndex(-1);
+              inputRef.current?.focus();
+            }}
+            className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Tampilkan daftar pilihan"
+          disabled={disabled}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setOpen((prev) => !prev);
+            inputRef.current?.focus();
+          }}
+          className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+        >
+          <ChevronDown
+            className={cn('h-4 w-4 transition-transform duration-150', open && 'rotate-180')}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+
+      {open && !disabled && (
+        <div
+          id={listboxId}
+          role="listbox"
+          className="absolute left-0 right-0 z-40 mt-1 max-h-56 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-lg shadow-black/10 dark:border-zinc-700 dark:bg-zinc-900 dark:shadow-black/40"
+        >
+          {filteredOptions.length > 0 ? (
+            filteredOptions.map((opt, idx) => {
+              const isSelected =
+                trimmedValue !== '' && opt.value.trim().toLowerCase() === trimmedValue.toLowerCase();
+              const isHighlighted = idx === activeIndex;
+              return (
+                <button
+                  key={`${opt.value}-${opt.sublabel ?? ''}-${idx}`}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    commitOption(opt);
+                  }}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer',
+                    isHighlighted
+                      ? 'bg-zinc-100 text-zinc-950 dark:bg-zinc-800 dark:text-white'
+                      : 'text-zinc-700 hover:bg-zinc-100/80 dark:text-zinc-200 dark:hover:bg-zinc-800/80',
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold">{opt.label}</div>
+                    {opt.sublabel && (
+                      <div className="truncate text-[11px] font-normal text-zinc-500 dark:text-zinc-400">
+                        {opt.sublabel}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {opt.badge && (
+                      <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                        {opt.badge}
+                      </span>
+                    )}
+                    {isSelected && <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
+                  </div>
+                </button>
+              );
+            })
+          ) : (
+            <div className="px-2.5 py-2 text-xs text-zinc-500 dark:text-zinc-400">
+              {allowCustom && trimmedValue !== '' ? (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setOpen(false);
+                  }}
+                  className="w-full text-left font-medium text-zinc-700 hover:text-zinc-950 dark:text-zinc-200 dark:hover:text-white cursor-pointer"
+                >
+                  Gunakan <span className="font-semibold">&ldquo;{trimmedValue}&rdquo;</span> sebagai input manual
+                </button>
+              ) : (
+                emptyHint ?? 'Tidak ada pilihan yang cocok.'
+              )}
+            </div>
+          )}
+
+          {allowCustom && filteredOptions.length > 0 && trimmedValue !== '' && !hasExactMatch && (
+            <div className="mt-1 border-t border-zinc-100 pt-1 dark:border-zinc-800">
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setOpen(false);
+                }}
+                className="w-full rounded-lg px-2.5 py-1.5 text-left text-[11px] text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                Pakai input manual: <span className="font-semibold text-zinc-800 dark:text-zinc-100">{trimmedValue}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export const Textarea = React.forwardRef<
   HTMLTextAreaElement,

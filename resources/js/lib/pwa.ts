@@ -5,17 +5,17 @@ export interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-export interface AdminNotificationPayload {
-  title: string;
-  body: string;
-  url?: string;
-  tag?: string;
-}
-
 export interface PushSubscribeResult {
   ok: boolean;
   endpoint?: string;
-  reason?: 'unsupported' | 'missing_vapid_key' | 'denied' | 'invalid_subscription' | 'server_error';
+  reason?:
+    | 'unsupported'
+    | 'missing_vapid_key'
+    | 'denied'
+    | 'invalid_subscription'
+    | 'push_service_error'
+    | 'server_error';
+  detail?: string;
 }
 
 export interface PushUnsubscribeResult {
@@ -185,9 +185,10 @@ async function resolveServiceWorkerRegistration(
 
   try {
     const existing = await navigator.serviceWorker.getRegistration('/');
-    if (existing) return existing;
-    const registered = await registerAdminServiceWorker();
-    if (registered) return registered;
+    if (existing?.active) return existing;
+    const target = existing ?? (await registerAdminServiceWorker());
+    if (!target) return null;
+    if (target.active) return target;
     return await navigator.serviceWorker.ready;
   } catch {
     return null;
@@ -244,15 +245,22 @@ export async function subscribeAdminPush(
     return { ok: false, reason: 'unsupported' };
   }
 
+  let subscription: PushSubscriptionLike | null;
   try {
-    let subscription = await registration.pushManager.getSubscription();
+    subscription = await registration.pushManager.getSubscription();
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(vapidPublicKey.trim()),
       });
     }
+  } catch (error) {
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    console.error('[push] browser subscribe failed:', error);
+    return { ok: false, reason: 'push_service_error', detail };
+  }
 
+  try {
     const json = subscription.toJSON();
     const endpoint = json.endpoint ?? subscription.endpoint;
     const p256dh = json.keys?.p256dh;
@@ -280,12 +288,16 @@ export async function subscribeAdminPush(
     });
 
     if (!response.ok) {
-      return { ok: false, reason: 'server_error' };
+      const detail = `HTTP ${response.status}`;
+      console.error('[push] server rejected subscription:', detail);
+      return { ok: false, reason: 'server_error', detail };
     }
 
     return { ok: true, endpoint };
-  } catch {
-    return { ok: false, reason: 'server_error' };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('[push] unexpected subscription error:', error);
+    return { ok: false, reason: 'server_error', detail };
   }
 }
 
@@ -328,45 +340,4 @@ export async function unsubscribeAdminPush(deps?: {
   } catch {
     return { ok: false, endpoint: null };
   }
-}
-
-export async function notifyAdminDevice(
-  payload: AdminNotificationPayload,
-  deps?: {
-    permission?: NotificationStatus;
-    getRegistration?: () => Promise<ServiceWorkerRegistration | null | undefined>;
-  },
-): Promise<boolean> {
-  const permission = deps?.permission ?? getNotificationStatus();
-  if (permission !== 'granted') return false;
-
-  const options: NotificationOptions = {
-    body: payload.body,
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
-    tag: payload.tag,
-    data: { url: payload.url ?? '/admin/leads' },
-  };
-
-  try {
-    const registration = deps?.getRegistration
-      ? await deps.getRegistration()
-      : typeof navigator !== 'undefined' && 'serviceWorker' in navigator
-        ? await navigator.serviceWorker.ready
-        : null;
-
-    if (registration && typeof registration.showNotification === 'function') {
-      await registration.showNotification(payload.title, options);
-      return true;
-    }
-
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      new window.Notification(payload.title, options);
-      return true;
-    }
-  } catch {
-    return false;
-  }
-
-  return false;
 }

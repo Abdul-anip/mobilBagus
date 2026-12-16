@@ -19,12 +19,14 @@ import {
   Settings2,
 } from 'lucide-react';
 import {
-  calculateCreditEstimate,
+  buildAdminWhatsAppUrl,
+  buildVehiclePublicUrl,
   cn,
   formatCompactRupiah,
   formatDateShort,
   formatKm,
   formatRupiah,
+  openWhatsAppRedirect,
 } from '../../lib/format';
 import { useWishlist } from '../../hooks/useWishlist';
 import { CustomerLayout } from '../../layouts/CustomerLayout';
@@ -42,6 +44,8 @@ interface TestDriveFormValues {
   visit_date: string;
   visit_time: string;
   notes: string;
+  whatsapp_consent: boolean;
+  website: string;
 }
 
 interface NegoFormValues {
@@ -51,6 +55,8 @@ interface NegoFormValues {
   source: 'Form Nego';
   offer_price: string;
   notes: string;
+  whatsapp_consent: boolean;
+  website: string;
 }
 
 interface VehicleDetailPageProps {
@@ -89,9 +95,17 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
     return () => window.clearInterval(timer);
   }, [photoCount, autoPlay, galleryPaused, selectedPhotoIdx]);
 
-  const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  const cashPrice = vehicle.priceCash ?? 0;
-  const defaultOfferPrice = String(Math.max(10_000_000, cashPrice - 5_000_000));
+  const toLocalIsoDate = (offsetDays = 0): string => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+  const todayIso = toLocalIsoDate(0);
+  const tomorrowIso = toLocalIsoDate(1);
+  const maxBookingIso = toLocalIsoDate(30);
 
   const testDriveForm = useForm<TestDriveFormValues>({
     customer_name: '',
@@ -100,6 +114,8 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
     visit_date: tomorrowIso,
     visit_time: '14:00 WIB',
     notes: '',
+    whatsapp_consent: false,
+    website: '',
   });
 
   const negoForm = useForm<NegoFormValues>({
@@ -107,8 +123,10 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
     phone: '',
     vehicle_id: Number(vehicle.id),
     source: 'Form Nego',
-    offer_price: defaultOfferPrice,
+    offer_price: '',
     notes: '',
+    whatsapp_consent: false,
+    website: '',
   });
 
   useEffect(() => {
@@ -116,23 +134,17 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
     negoForm.setData((prev) => ({
       ...prev,
       vehicle_id: Number(vehicle.id),
-      offer_price: defaultOfferPrice,
+      offer_price: '',
     }));
-  }, [vehicle.id, defaultOfferPrice]);
+  }, [vehicle.id]);
 
   const isSold = vehicle.status === 'SOLD';
   const wishlisted = isWishlisted(vehicle.id);
-  const effectiveDpPct =
-    vehicle.creditMinDp != null && cashPrice > 0
-      ? (vehicle.creditMinDp / cashPrice) * 100
-      : 25;
-  const creditFallback = calculateCreditEstimate(cashPrice, effectiveDpPct, vehicle.creditTenor ?? 60);
-  const monthlyInstallment =
-    vehicle.creditInstallment != null && vehicle.creditInstallment > 0
-      ? vehicle.creditInstallment
-      : creditFallback.monthlyInstallment;
+  const hasManualInstallment = vehicle.creditInstallment != null && vehicle.creditInstallment > 0;
+  const hasManualDp = vehicle.creditMinDp != null && vehicle.creditMinDp > 0;
 
-  const fullTitle = `${vehicle.brand} ${vehicle.model} ${vehicle.variant} (${vehicle.year})`;
+  const modelTitle = [vehicle.brand, vehicle.model, vehicle.variant].filter(Boolean).join(' ');
+  const fullTitle = `${modelTitle} (${vehicle.year})`;
 
   const openTestDriveModal = () => {
     testDriveForm.clearErrors();
@@ -146,77 +158,114 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
       ...prev,
       vehicle_id: Number(vehicle.id),
       source: 'Form Nego',
-      offer_price: defaultOfferPrice,
+      offer_price: '',
     }));
     setNegoOpen(true);
   };
 
   const onSubmitTestDrive = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const submittedName = testDriveForm.data.customer_name.trim();
+    const visitDate = testDriveForm.data.visit_date;
+    const visitTime = testDriveForm.data.visit_time.trim();
+    const formattedTime = /wib$/i.test(visitTime) ? visitTime : `${visitTime} WIB`;
+    const submittedNotes = testDriveForm.data.notes.trim();
+    const vehicleUrl = buildVehiclePublicUrl(vehicle.slug);
+    const waMessage = [
+      `Halo Admin ${settings.brandName}, saya ingin menjadwalkan cek unit / test drive:`,
+      `Nama: ${submittedName}`,
+      `Unit: ${fullTitle}`,
+      `Jadwal: ${formatDateShort(visitDate)} pukul ${formattedTime}`,
+      submittedNotes ? `Catatan: ${submittedNotes}` : null,
+      vehicleUrl ? `\nLink unit: ${vehicleUrl}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const waUrl = buildAdminWhatsAppUrl(settings.whatsappNumber, waMessage);
+
     testDriveForm.post('/test-drives', {
       preserveScroll: true,
       onSuccess: () => {
-        testDriveForm.reset('customer_name', 'phone', 'notes');
+        testDriveForm.reset('customer_name', 'phone', 'notes', 'whatsapp_consent');
         testDriveForm.clearErrors();
         setTestDriveOpen(false);
+        openWhatsAppRedirect(waUrl);
       },
     });
   };
 
   const onSubmitNego = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const submittedName = negoForm.data.customer_name.trim();
+    const offerValue = Number(negoForm.data.offer_price);
+    const submittedNotes = negoForm.data.notes.trim();
+    const vehicleUrl = buildVehiclePublicUrl(vehicle.slug);
+    const waMessage = [
+      `Halo Admin ${settings.brandName}, saya ingin mengajukan penawaran harga:`,
+      `Nama: ${submittedName}`,
+      `Unit: ${fullTitle}`,
+      Number.isFinite(offerValue) && offerValue > 0 ? `Penawaran: ${formatRupiah(offerValue)}` : null,
+      submittedNotes ? `Catatan: ${submittedNotes}` : null,
+      vehicleUrl ? `\nLink unit: ${vehicleUrl}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const waUrl = buildAdminWhatsAppUrl(settings.whatsappNumber, waMessage);
+
     negoForm.post('/inquiries', {
       preserveScroll: true,
       onSuccess: () => {
-        negoForm.reset('customer_name', 'phone', 'notes');
+        negoForm.reset('customer_name', 'phone', 'offer_price', 'notes', 'whatsapp_consent');
         negoForm.clearErrors();
         setNegoOpen(false);
+        openWhatsAppRedirect(waUrl);
       },
     });
   };
 
   const specItems = [
     { label: 'Merek / Model', value: `${vehicle.brand} ${vehicle.model}` },
-    { label: 'Varian', value: vehicle.variant || '-' },
+    ...(vehicle.variant ? [{ label: 'Varian', value: vehicle.variant }] : []),
     { label: 'Tahun', value: String(vehicle.year) },
     { label: 'Transmisi', value: vehicle.transmission },
-    { label: 'Kilometer', value: formatKm(vehicle.mileageKm) },
+    ...(vehicle.mileageKm > 0 ? [{ label: 'Kilometer', value: formatKm(vehicle.mileageKm) }] : []),
     { label: 'BBM', value: vehicle.fuelType },
-    { label: 'Warna', value: vehicle.color },
+    ...(vehicle.color && vehicle.color !== '-' ? [{ label: 'Warna', value: vehicle.color }] : []),
     { label: 'Plat', value: `${vehicle.plateCode} (${vehicle.plateRegion})` },
-    ...(vehicle.taxExpiry
-      ? [{ label: 'Pajak s/d', value: formatDateShort(vehicle.taxExpiry) }]
-      : []),
+    {
+      label: vehicle.taxExpiry ? 'Pajak s/d' : 'Status Pajak',
+      value: vehicle.taxExpiry ? formatDateShort(vehicle.taxExpiry) : vehicle.taxStatus,
+    },
   ];
 
   return (
     <CustomerLayout>
       <Head title={`${fullTitle} — ${settings.brandName} Padang`} />
 
-      <div className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6 md:pt-24 lg:px-8 lg:pb-12">
+      <div className="mx-auto w-full max-w-7xl px-3.5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-3.5 sm:px-6 sm:pt-6 md:pt-24 lg:px-8 lg:pb-12">
         {/* Breadcrumb */}
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-3 sm:mb-5 flex items-center justify-between gap-2">
           <Link
             href="/"
-            className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-zinc-600 hover:text-zinc-900"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg text-xs font-semibold text-zinc-600 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/25"
           >
-            <ArrowLeft className="h-4 w-4" /> Kembali ke Katalog
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> Kembali ke Katalog
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               variant="outline"
               size="sm"
               onClick={() => toggleWishlist(vehicle.id)}
             >
-              <Heart className={cn('h-3.5 w-3.5', wishlisted && 'fill-rose-600 text-rose-600')} />
+              <Heart className={cn('h-3.5 w-3.5', wishlisted && 'fill-rose-600 text-rose-600')} aria-hidden="true" />
               {wishlisted ? 'Tersimpan' : 'Simpan'}
             </Button>
           </div>
         </div>
 
-        <div className="grid gap-6 lg:gap-8 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12 lg:gap-8">
           {/* Gallery: always first on mobile & top-left 8 cols on desktop */}
-          <div className="lg:col-span-8 lg:col-start-1 lg:row-start-1">
+          <div className="min-w-0 lg:col-span-8 lg:col-start-1 lg:row-start-1">
             <div
               className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white"
               onMouseEnter={() => setGalleryPaused(true)}
@@ -328,7 +377,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 )}
               </div>
               {photoCount > 1 && (
-                <div className="flex gap-2.5 overflow-x-auto border-t border-zinc-100 p-3">
+                <div className="flex gap-2 overflow-x-auto no-scrollbar border-t border-zinc-100 p-2.5 sm:gap-2.5 sm:p-3">
                   {vehicle.photos.map((photo, idx) => (
                     <button
                       key={photo + idx}
@@ -337,7 +386,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                       aria-current={selectedPhotoIdx === idx ? 'true' : undefined}
                       onClick={() => setSelectedPhotoIdx(idx)}
                       className={cn(
-                        'h-16 w-24 shrink-0 overflow-hidden rounded-xl border-2 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/40',
+                        'h-13 w-20 sm:h-16 sm:w-24 shrink-0 overflow-hidden rounded-xl border-2 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D0D0F]/40',
                         selectedPhotoIdx === idx ? 'border-[#0D0D0F] opacity-100' : 'border-transparent opacity-65 hover:opacity-100',
                       )}
                     >
@@ -350,33 +399,37 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
           </div>
 
           {/* Summary & Conversion Card */}
-          <div className="lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:row-span-2">
+          <div className="min-w-0 lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:row-span-2">
             <div className="lg:sticky lg:top-20 space-y-4">
-              <div className="rounded-2xl border border-zinc-200/90 bg-white p-5 sm:p-6 shadow-sm">
+              <div className="rounded-2xl border border-zinc-200/90 bg-white p-4 sm:p-6 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    {vehicle.code}
+                  <span className="truncate text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-400 tabular-nums">
+                    {vehicle.brand} · {vehicle.year} · Plat {vehicle.plateCode}
                   </span>
-                  <StatusBadge status={vehicle.status} />
+                  <StatusBadge status={vehicle.status} className="hidden lg:inline-flex" />
                 </div>
 
-                <h1 className="mt-2 font-display text-xl sm:text-2xl font-extrabold text-zinc-900">{fullTitle}</h1>
+                <h1 className="mt-1.5 sm:mt-2 font-display text-lg sm:text-2xl font-extrabold leading-snug text-zinc-900">
+                  {modelTitle}
+                </h1>
 
-                <div className="mt-3 flex flex-wrap gap-3 text-xs text-zinc-600">
+                <div className="mt-2.5 sm:mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-zinc-600">
                   <span className="inline-flex items-center gap-1">
-                    <Settings2 className="h-3.5 w-3.5 text-zinc-400" /> {vehicle.transmission}
+                    <Settings2 className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" /> {vehicle.transmission}
                   </span>
-                  <span className="inline-flex items-center gap-1 tabular-nums">
-                    <Gauge className="h-3.5 w-3.5 text-zinc-400" /> {formatKm(vehicle.mileageKm)}
-                  </span>
+                  {vehicle.mileageKm > 0 && (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Gauge className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" /> {formatKm(vehicle.mileageKm)}
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1">
-                    <Fuel className="h-3.5 w-3.5 text-zinc-400" /> {vehicle.fuelType}
+                    <Fuel className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" /> {vehicle.fuelType}
                   </span>
                 </div>
 
                 {/* Price block is completely hidden for SOLD units */}
                 {!isSold && vehicle.priceCash !== null && (
-                  <div className="mt-4 sm:mt-5 rounded-xl bg-zinc-50 p-4">
+                  <div className="mt-3.5 sm:mt-5 rounded-xl bg-zinc-50 p-3.5 sm:p-4">
                     <p className="text-[11px] font-medium text-zinc-500">
                       Harga Cash Showroom
                     </p>
@@ -384,18 +437,29 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                       {formatRupiah(vehicle.priceCash)}
                     </p>
                     <div className="mt-1 space-y-0.5 text-xs text-zinc-500 tabular-nums">
-                      <p>
-                        {vehicle.creditInstallment ? 'Angsuran kredit ' : 'Estimasi kredit mulai '}
-                        <strong className="text-zinc-900">
-                          {formatCompactRupiah(monthlyInstallment)}/bln
-                        </strong>
-                        {vehicle.creditTenor ? ` × ${vehicle.creditTenor} bln` : ''}
-                      </p>
-                      {(vehicle.creditMinDp != null || vehicle.creditInsurance) && (
+                      {hasManualInstallment ? (
+                        <p>
+                          Angsuran kredit{' '}
+                          <strong className="text-zinc-900">
+                            {formatCompactRupiah(vehicle.creditInstallment!)}/bln
+                          </strong>
+                          {vehicle.creditTenor ? ` × ${vehicle.creditTenor} bln` : ''}
+                        </p>
+                      ) : hasManualDp ? (
+                        <p>
+                          DP kredit mulai{' '}
+                          <strong className="text-zinc-900">
+                            {formatCompactRupiah(vehicle.creditMinDp!)}
+                          </strong>
+                        </p>
+                      ) : (
+                        <p>Tersedia Cash & Kredit — hubungi admin untuk simulasi.</p>
+                      )}
+                      {(hasManualDp || vehicle.creditInsurance) && (hasManualInstallment || vehicle.creditInsurance) && (
                         <p className="text-[11px] text-zinc-500">
                           {[
-                            vehicle.creditMinDp != null
-                              ? `DP mulai ${formatCompactRupiah(vehicle.creditMinDp)}`
+                            hasManualInstallment && hasManualDp
+                              ? `DP mulai ${formatCompactRupiah(vehicle.creditMinDp!)}`
                               : null,
                             vehicle.creditInsurance ? `Asuransi ${vehicle.creditInsurance}` : null,
                           ]
@@ -473,8 +537,8 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
 
                 <div className="mt-4 sm:mt-5 border-t border-zinc-100 pt-4 text-xs text-zinc-500 space-y-1.5">
                   <p className="flex items-start gap-2">
-                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                    <span>{settings.address}</span>
+                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                    <span className="min-w-0 break-words">{settings.address}</span>
                   </p>
                   <p className="pl-5 text-[11px]">{settings.operatingHours}</p>
                 </div>
@@ -483,30 +547,33 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
           </div>
 
           {/* Below Summary on mobile, bottom-left 8 cols on desktop: Specs, Inspection, Credit */}
-          <div className="space-y-6 lg:col-span-8 lg:col-start-1 lg:row-start-2">
+          <div className="min-w-0 space-y-4 sm:space-y-6 lg:col-span-8 lg:col-start-1 lg:row-start-2">
             {/* Description & Highlights */}
-            <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 sm:p-6">
-              <h2 className="font-display text-lg font-bold text-zinc-900">Ringkasan Unit</h2>
-              <p className="mt-2 text-sm leading-relaxed text-zinc-600">{vehicle.description}</p>
+            <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 sm:p-6">
+              <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">Ringkasan Unit</h2>
+              {vehicle.description && (
+                <p className="mt-2 break-words text-sm leading-relaxed text-zinc-600">{vehicle.description}</p>
+              )}
               {vehicle.highlights.length > 0 && (
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-3.5 flex flex-wrap gap-1.5 sm:gap-2">
                   {vehicle.highlights.map((hl) => (
                     <span
                       key={hl}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700"
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] sm:text-xs font-medium text-zinc-700"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" /> {hl}
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+                      <span className="truncate">{hl}</span>
                     </span>
                   ))}
                 </div>
               )}
 
-              {/* Complete Spec Grid */}
-              <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-3 border-t border-zinc-100 pt-5">
+              {/* Complete Spec Grid: 2 cols on narrow phones (<420px), 3 cols on wider phones/desktop */}
+              <div className="mt-4 sm:mt-5 grid grid-cols-2 min-[420px]:grid-cols-3 gap-2 sm:gap-3 border-t border-zinc-100 pt-4 sm:pt-5">
                 {specItems.map((spec) => (
                   <div key={spec.label} className="min-w-0 rounded-xl bg-zinc-50/80 p-2.5 sm:p-3">
                     <p className="truncate text-[10px] sm:text-[11px] text-zinc-500">{spec.label}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[11px] sm:text-xs font-semibold leading-snug text-zinc-900 tabular-nums">
+                    <p className="mt-0.5 line-clamp-2 break-words text-xs font-semibold leading-snug text-zinc-900 tabular-nums">
                       {spec.value}
                     </p>
                   </div>
@@ -521,14 +588,14 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
 
         {/* Similar Units */}
         {similarUnits.length > 0 && (
-          <section className="mt-10 sm:mt-14">
-            <h2 className="font-display text-lg font-bold text-zinc-900">Unit {vehicle.bodyType} Lainnya</h2>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-5">
+          <section className="mt-8 sm:mt-14">
+            <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900">Unit {vehicle.bodyType} Lainnya</h2>
+            <div className="mt-3.5 sm:mt-4 grid grid-cols-2 gap-3 sm:gap-5">
               {similarUnits.map((u) => (
                 <Link
                   key={u.id}
                   href={`/mobil/${u.slug}`}
-                  className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white transition hover:shadow-md"
+                  className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-200/80 bg-white transition-shadow hover:shadow-md"
                 >
                   <div className="relative aspect-[16/10] bg-zinc-100">
                     <VehicleImage src={u.photos[0]} alt={u.model} />
@@ -539,12 +606,12 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                       />
                     </div>
                   </div>
-                  <div className="p-3 sm:p-4">
-                    <p className="line-clamp-2 font-display text-xs sm:text-sm font-bold leading-snug text-zinc-900">
+                  <div className="flex flex-1 flex-col p-3 sm:p-4">
+                    <p className="line-clamp-2 min-h-[2rem] sm:min-h-[2.5rem] font-display text-xs sm:text-sm font-bold leading-snug text-zinc-900">
                       {u.brand} {u.model} {u.variant} ({u.year})
                     </p>
                     {u.priceCash !== null && (
-                      <p className="mt-1 font-display text-sm sm:text-base font-extrabold text-zinc-900 tabular-nums">
+                      <p className="mt-auto pt-1.5 font-display text-sm sm:text-base font-extrabold text-zinc-900 tabular-nums">
                         {formatRupiah(u.priceCash)}
                       </p>
                     )}
@@ -555,22 +622,39 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
           </section>
         )}
 
-        {/* Mobile Sticky Thumb-Zone CTA Bar */}
+        {/* Mobile Sticky Thumb-Zone CTA Bar: full price never truncates on 320px–430px+ */}
         {!isSold && vehicle.priceCash !== null && (
-          <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-zinc-200 bg-white/95 px-4 pt-3 pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)] backdrop-blur-md lg:hidden">
-            <div className="min-w-0">
-              <p className="text-[10px] text-zinc-500">Harga Cash</p>
-              <p className="truncate font-display text-base font-extrabold text-zinc-900 tabular-nums">
-                {formatRupiah(vehicle.priceCash)}
-              </p>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <Button variant="outline" size="md" className="h-11 px-3.5 text-xs" onClick={openTestDriveModal}>
-                Test Drive
-              </Button>
-              <Button variant="primary" size="md" className="h-11 px-3.5 text-xs" onClick={() => setWaOpen(true)}>
-                <MessageCircle className="h-4 w-4" aria-hidden="true" /> Tanya Admin
-              </Button>
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 pt-2.5 pb-safe px-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)] backdrop-blur-md lg:hidden">
+            <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
+              <div className="shrink-0">
+                <p className="text-[10px] leading-none text-zinc-500">Harga Cash</p>
+                <p className="mt-1 whitespace-nowrap font-display text-sm min-[380px]:text-[15px] sm:text-base font-extrabold leading-none text-zinc-900 tabular-nums">
+                  {formatRupiah(vehicle.priceCash)}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <Button
+                  variant="outline"
+                  size="md"
+                  aria-label="Jadwalkan Test Drive"
+                  className="h-10 w-10 px-0 min-[360px]:w-auto min-[360px]:px-3 text-xs whitespace-nowrap"
+                  onClick={openTestDriveModal}
+                >
+                  <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="hidden min-[360px]:inline min-[410px]:hidden">Jadwal</span>
+                  <span className="hidden min-[410px]:inline">Test Drive</span>
+                </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  className="h-10 px-3 min-[390px]:px-3.5 text-xs whitespace-nowrap"
+                  onClick={() => setWaOpen(true)}
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-[410px]:hidden">Tanya</span>
+                  <span className="hidden min-[410px]:inline">Tanya Admin</span>
+                </Button>
+              </div>
             </div>
           </div>
         )}
@@ -586,6 +670,11 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
           subtitle={`${fullTitle} · ${settings.address}`}
         >
           <form onSubmit={onSubmitTestDrive} className="space-y-4">
+            {testDriveForm.errors.vehicle_id && (
+              <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-[#DC2626] dark:bg-red-950/30 dark:text-red-400">
+                {testDriveForm.errors.vehicle_id}
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="td-name">Nama Lengkap *</label>
@@ -628,6 +717,8 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                   id="td-visit-date"
                   required
                   type="date"
+                  min={todayIso}
+                  max={maxBookingIso}
                   value={testDriveForm.data.visit_date}
                   onChange={(e) => testDriveForm.setData('visit_date', e.target.value)}
                   aria-invalid={testDriveForm.errors.visit_date ? 'true' : undefined}
@@ -674,6 +765,35 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 </p>
               )}
             </div>
+            <div className="sr-only" aria-hidden="true">
+              <label htmlFor="td-website">Website</label>
+              <input
+                id="td-website"
+                name="website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={testDriveForm.data.website}
+                onChange={(e) => testDriveForm.setData('website', e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="flex items-start gap-2.5 text-xs font-medium text-zinc-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  required
+                  checked={testDriveForm.data.whatsapp_consent}
+                  onChange={(e) => testDriveForm.setData('whatsapp_consent', e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 accent-[#0D0D0F]"
+                />
+                <span>Saya setuju dihubungi via WhatsApp oleh tim {settings.brandName} Padang.</span>
+              </label>
+              {testDriveForm.errors.whatsapp_consent && (
+                <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {testDriveForm.errors.whatsapp_consent}
+                </p>
+              )}
+            </div>
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
@@ -684,7 +804,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 Batal
               </Button>
               <Button type="submit" disabled={testDriveForm.processing}>
-                {testDriveForm.processing ? 'Mengirim…' : 'Konfirmasi Jadwal Kunjungan'}
+                {testDriveForm.processing ? 'Mengirim…' : 'Konfirmasi & Lanjut ke WhatsApp'}
               </Button>
             </div>
           </form>
@@ -698,6 +818,11 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
           subtitle={vehicle.priceCash !== null ? `${fullTitle} · Harga Cash ${formatRupiah(vehicle.priceCash)}` : fullTitle}
         >
           <form onSubmit={onSubmitNego} className="space-y-4">
+            {negoForm.errors.vehicle_id && (
+              <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-[#DC2626] dark:bg-red-950/30 dark:text-red-400">
+                {negoForm.errors.vehicle_id}
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="nego-name">Nama Lengkap *</label>
@@ -765,6 +890,35 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 </p>
               )}
             </div>
+            <div className="sr-only" aria-hidden="true">
+              <label htmlFor="nego-website">Website</label>
+              <input
+                id="nego-website"
+                name="website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={negoForm.data.website}
+                onChange={(e) => negoForm.setData('website', e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="flex items-start gap-2.5 text-xs font-medium text-zinc-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  required
+                  checked={negoForm.data.whatsapp_consent}
+                  onChange={(e) => negoForm.setData('whatsapp_consent', e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 accent-[#0D0D0F]"
+                />
+                <span>Saya setuju dihubungi via WhatsApp oleh tim {settings.brandName} Padang.</span>
+              </label>
+              {negoForm.errors.whatsapp_consent && (
+                <p role="alert" className="mt-1 text-xs font-medium text-[#DC2626] dark:text-red-400">
+                  {negoForm.errors.whatsapp_consent}
+                </p>
+              )}
+            </div>
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
@@ -775,7 +929,7 @@ export default function VehicleDetailPage({ vehicle, similarUnits }: VehicleDeta
                 Batal
               </Button>
               <Button type="submit" disabled={negoForm.processing}>
-                {negoForm.processing ? 'Mengirim...' : `Kirim Penawaran ke ${settings.picName}`}
+                {negoForm.processing ? 'Mengirim…' : 'Kirim Penawaran & Buka WhatsApp'}
               </Button>
             </div>
           </form>

@@ -36,6 +36,7 @@ import type {
   AdminVehicle,
   InertiaSharedProps,
   VehicleStatus,
+  VehicleTemplateItem,
 } from '../../types/showroom';
 import { AdminLayout } from '../../layouts/AdminLayout';
 import { Button, Card, EmptyState, Input, Select } from '../../components/ui/primitives';
@@ -45,10 +46,17 @@ import { VehicleFormModal, VehicleSaleModal } from '../../components/admin/Vehic
 
 const columnHelper = createColumnHelper<AdminVehicle>();
 
-export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
+export function AdminInventoryPage({
+  vehicles,
+  vehicleTemplates = [],
+}: {
+  vehicles: AdminVehicle[];
+  vehicleTemplates?: VehicleTemplateItem[];
+}) {
   const { props } = usePage<InertiaSharedProps>();
   const role = props.auth.user?.role ?? 'sales';
-  const showFinancials = canViewFinancialCosts(role);
+  const financialCostsEnabled = props.adminFeatures?.financialCostsEnabled ?? true;
+  const showFinancials = canViewFinancialCosts(role, financialCostsEnabled);
   const canCreateVehicle = role === 'owner' || role === 'finance' || role === 'sales';
   const canManageStatus = role === 'owner' || role === 'finance' || role === 'sales';
 
@@ -713,6 +721,8 @@ export function AdminInventoryPage({ vehicles }: { vehicles: AdminVehicle[] }) {
         <VehicleFormModal
           open={formModalOpen}
           vehicle={editingVehicle}
+          templates={vehicleTemplates}
+          existingVehicles={vehicles}
           onClose={() => setFormModalOpen(false)}
         />
         <VehicleSaleModal

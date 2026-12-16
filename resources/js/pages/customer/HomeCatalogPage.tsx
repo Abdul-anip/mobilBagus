@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import {
   Car,
   CheckCircle2,
+  Clock,
   Fuel,
   Gauge,
   Heart,
@@ -15,7 +16,6 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import {
-  calculateCreditEstimate,
   cn,
   formatCompactRupiah,
   formatKm,
@@ -534,24 +534,13 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
             <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
               {filteredVehicles.map((v) => {
                 const wishlisted = isWishlisted(v.id);
-                const effectiveDpPct =
-                  v.creditMinDp != null && v.priceCash && v.priceCash > 0
-                    ? (v.creditMinDp / v.priceCash) * 100
-                    : 25;
-                const fallbackCredit = calculateCreditEstimate(
-                  v.priceCash ?? 0,
-                  effectiveDpPct,
-                  v.creditTenor ?? 60,
-                );
-                const monthlyInstallment =
-                  v.creditInstallment != null && v.creditInstallment > 0
-                    ? v.creditInstallment
-                    : fallbackCredit.monthlyInstallment;
+                const hasManualInstallment = v.creditInstallment != null && v.creditInstallment > 0;
+                const hasManualDp = v.creditMinDp != null && v.creditMinDp > 0;
 
                 return (
                   <article
                     key={v.id}
-                    className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:-translate-y-0.5 hover:shadow-md"
+                    className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md"
                   >
                     {/* Photo Frame */}
                     <div className="relative aspect-[4/3] sm:aspect-[16/10] overflow-hidden bg-zinc-100">
@@ -559,7 +548,7 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
                         <VehicleImage
                           src={v.photos[0]}
                           alt={`${v.brand} ${v.model} ${v.year}`}
-                          className="transition duration-500 group-hover:scale-105"
+                          className="transition-transform duration-500 group-hover:scale-105"
                         />
                       </Link>
 
@@ -602,7 +591,7 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
                           </p>
                           <Link
                             href={`/mobil/${v.slug}`}
-                            className="mt-0.5 line-clamp-2 font-display text-xs sm:text-base font-bold leading-snug text-zinc-900 hover:underline"
+                            className="mt-0.5 line-clamp-2 min-h-[2rem] sm:min-h-[2.75rem] font-display text-xs sm:text-base font-bold leading-snug text-zinc-900 hover:underline"
                           >
                             {v.model} {v.variant}
                           </Link>
@@ -615,18 +604,31 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
                       {/* Specs */}
                       <div className="mt-2.5 sm:mt-3.5 grid grid-cols-1 gap-1 border-y border-zinc-100 py-2 sm:grid-cols-2 sm:gap-2 sm:py-3 text-[10px] sm:text-xs text-zinc-600">
                         <span className="inline-flex items-center gap-1 truncate">
-                          <Settings2 className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-zinc-400" />
+                          <Settings2 className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
                           <span>{v.transmission}</span>
                           <span className="sm:hidden">· Plat {v.plateCode}</span>
                         </span>
-                        <span className="inline-flex items-center gap-1 truncate tabular-nums">
-                          <Gauge className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-zinc-400" /> {formatKm(v.mileageKm)}
+                        {v.mileageKm > 0 ? (
+                          <span className="inline-flex items-center gap-1 truncate tabular-nums">
+                            <Gauge className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-zinc-400" aria-hidden="true" />{' '}
+                            {formatKm(v.mileageKm)}
+                          </span>
+                        ) : v.taxStatus === 'Hidup' ? (
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <CheckCircle2 className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />{' '}
+                            Pajak Hidup
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 truncate text-amber-700">
+                            <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-amber-500" aria-hidden="true" />{' '}
+                            Pajak Tempo
+                          </span>
+                        )}
+                        <span className="hidden sm:inline-flex items-center gap-1.5">
+                          <Fuel className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" /> {v.fuelType}
                         </span>
                         <span className="hidden sm:inline-flex items-center gap-1.5">
-                          <Fuel className="h-3.5 w-3.5 text-zinc-400" /> {v.fuelType}
-                        </span>
-                        <span className="hidden sm:inline-flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 text-zinc-400" /> Plat {v.plateCode} ({v.plateRegion})
+                          <MapPin className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" /> Plat {v.plateCode} ({v.plateRegion})
                         </span>
                       </div>
 
@@ -636,11 +638,24 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
                           <p className="font-display text-sm sm:text-xl font-extrabold text-zinc-900 tabular-nums">
                             {formatRupiah(v.priceCash)}
                           </p>
-                          <p className="mt-0.5 text-[10px] sm:text-xs text-zinc-500 tabular-nums">
-                            {v.creditMinDp != null ? `DP ${formatCompactRupiah(v.creditMinDp)} · ` : 'Cicilan '}
-                            <span className="font-semibold text-zinc-800">
-                              {formatCompactRupiah(monthlyInstallment)}/bln
-                            </span>
+                          <p className="mt-0.5 truncate text-[10px] sm:text-xs text-zinc-500 tabular-nums">
+                            {hasManualInstallment ? (
+                              <>
+                                {hasManualDp ? `DP ${formatCompactRupiah(v.creditMinDp!)} · ` : 'Angsuran '}
+                                <span className="font-semibold text-zinc-800">
+                                  {formatCompactRupiah(v.creditInstallment!)}/bln
+                                </span>
+                              </>
+                            ) : hasManualDp ? (
+                              <>
+                                DP mulai{' '}
+                                <span className="font-semibold text-zinc-800">
+                                  {formatCompactRupiah(v.creditMinDp!)}
+                                </span>
+                              </>
+                            ) : (
+                              'Tersedia Cash & Kredit'
+                            )}
                           </p>
                         </div>
                       )}
@@ -649,7 +664,7 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
                       <div className="mt-auto grid grid-cols-2 gap-1.5 sm:gap-2 pt-3 sm:pt-4">
                         <Link
                           href={`/mobil/${v.slug}`}
-                          className="inline-flex h-9 sm:h-10 items-center justify-center rounded-xl bg-[#0D0D0F] px-2 sm:px-3 text-[11px] sm:text-xs font-semibold text-white transition hover:bg-zinc-800"
+                          className="inline-flex h-9 sm:h-10 items-center justify-center rounded-xl bg-[#0D0D0F] px-2 sm:px-3 text-[11px] sm:text-xs font-semibold text-white transition-colors hover:bg-zinc-800"
                         >
                           <span className="sm:hidden">Detail</span>
                           <span className="hidden sm:inline">Lihat Detail</span>
@@ -657,10 +672,10 @@ export default function HomeCatalogPage({ vehicles, soldCount = 0 }: HomeCatalog
                         <Button
                           variant="outline"
                           size="md"
-                          className="h-9 sm:h-10 px-2 sm:px-3 text-[11px] sm:text-xs font-semibold text-zinc-900 border-zinc-300 hover:bg-zinc-100"
+                          className="h-9 sm:h-10 gap-1.5 px-2 sm:px-3 text-[11px] sm:text-xs font-semibold text-zinc-900 border-zinc-300 hover:bg-zinc-100"
                           onClick={() => setWaModalVehicle(v)}
                         >
-                          <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <MessageCircle className="hidden sm:inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span className="sm:hidden">Tanya</span>
                           <span className="hidden sm:inline">Tanya Admin</span>
                         </Button>
