@@ -8,17 +8,22 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 
 class AuthController extends Controller
 {
-    private const MAX_LOGIN_ATTEMPTS = 5;
+    private const MAX_PAIR_LOGIN_ATTEMPTS = 5;
+
+    private const MAX_EMAIL_LOGIN_ATTEMPTS = 15;
+
+    private const MAX_BACKOFF_STRIKES = 4;
 
     private const BASE_DECAY_SECONDS = 60;
 
@@ -44,20 +49,21 @@ class AuthController extends Controller
             ],
         );
 
-        $emailKey = $this->emailThrottleKey((string) $credentials['email']);
-        $pairKey = $this->pairThrottleKey((string) $credentials['email'], (string) $request->ip());
+        $normalizedEmail = Str::lower(trim((string) $credentials['email']));
+        $emailKey = $this->emailThrottleKey($normalizedEmail);
+        $pairKey = $this->pairThrottleKey($normalizedEmail, (string) $request->ip());
 
-        $this->ensureNotRateLimited($request, $emailKey, $pairKey);
+        $this->ensureNotRateLimited($emailKey, $pairKey);
 
         $authenticated = Auth::attempt([
-            'email' => $credentials['email'],
+            static fn ($query) => $query->whereRaw('LOWER(email) = ?', [$normalizedEmail]),
             'password' => $credentials['password'],
             'is_active' => true,
         ], $request->boolean('remember'));
 
         if (! $authenticated) {
-            $this->recordFailedLoginAttempt($emailKey);
-            $this->recordFailedLoginAttempt($pairKey);
+            $this->recordFailedLoginAttempt($emailKey, self::MAX_EMAIL_LOGIN_ATTEMPTS);
+            $this->recordFailedLoginAttempt($pairKey, self::MAX_PAIR_LOGIN_ATTEMPTS);
 
             throw ValidationException::withMessages([
                 'email' => 'Email atau kata sandi salah, atau akun tidak aktif.',
@@ -96,12 +102,10 @@ class AuthController extends Controller
             'remember_token' => null,
         ])->save();
 
-        $request->session()->regenerate();
+        Cookie::queue(Cookie::forget(Auth::guard('web')->getRecallerName()));
 
-        DB::table((string) config('session.table', 'sessions'))
-            ->where('user_id', $user->id)
-            ->where('id', '!=', $request->session()->getId())
-            ->delete();
+        $request->session()->regenerate();
+        $user->revokeDatabaseSessions($request->session()->getId());
 
         return back()->with('success', 'Kata sandi berhasil diperbarui.');
     }
@@ -116,28 +120,27 @@ class AuthController extends Controller
         return 'admin-login:pair:'.Str::lower(trim($email)).'|'.$ip;
     }
 
-    private function ensureNotRateLimited(Request $request, string $emailKey, string $pairKey): void
+    private function ensureNotRateLimited(string $emailKey, string $pairKey): void
     {
         $seconds = 0;
 
-        if (RateLimiter::tooManyAttempts($pairKey, self::MAX_LOGIN_ATTEMPTS)) {
+        if (RateLimiter::tooManyAttempts($pairKey, self::MAX_PAIR_LOGIN_ATTEMPTS)) {
             $seconds = max($seconds, RateLimiter::availableIn($pairKey));
         }
 
-        if (RateLimiter::tooManyAttempts($emailKey, self::MAX_LOGIN_ATTEMPTS)) {
+        if (RateLimiter::tooManyAttempts($emailKey, self::MAX_EMAIL_LOGIN_ATTEMPTS)) {
             $seconds = max($seconds, RateLimiter::availableIn($emailKey));
         }
 
         if ($seconds > 0) {
-            $request->session()->flash('retry_after', $seconds);
-
-            throw ValidationException::withMessages([
-                'email' => "Terlalu banyak percobaan masuk. Coba lagi dalam {$seconds} detik.",
-            ]);
+            throw new TooManyRequestsHttpException(
+                $seconds,
+                "Terlalu banyak percobaan masuk. Coba lagi dalam {$seconds} detik.",
+            );
         }
     }
 
-    private function recordFailedLoginAttempt(string $key): void
+    private function recordFailedLoginAttempt(string $key, int $maxAttempts): void
     {
         $strikeKey = "{$key}:strikes";
         $strikes = (int) Cache::get($strikeKey, 0);
@@ -145,8 +148,8 @@ class AuthController extends Controller
 
         RateLimiter::hit($key, $decay);
 
-        if (RateLimiter::attempts($key) >= self::MAX_LOGIN_ATTEMPTS) {
-            Cache::put($strikeKey, $strikes + 1, now()->addHours(1));
+        if (RateLimiter::attempts($key) >= $maxAttempts) {
+            Cache::put($strikeKey, min(self::MAX_BACKOFF_STRIKES, $strikes + 1), now()->addHours(1));
         }
     }
 

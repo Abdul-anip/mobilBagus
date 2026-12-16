@@ -53,6 +53,9 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
             ],
             'settings' => ShowroomSetting::current()->toSharedArray(),
+            'adminFeatures' => $user ? [
+                'financialCostsEnabled' => (bool) ShowroomSetting::current()->enable_financial_costs,
+            ] : null,
             'navCounts' => $user ? fn (): array => [
                 'readyVehiclesCount' => Vehicle::where('status', VehicleStatus::Ready)->count(),
                 'activeLeadsCount' => Lead::whereNotIn('stage', [LeadStage::Deal, LeadStage::Cancelled])->count(),
@@ -61,6 +64,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
                 'retryAfter' => fn () => $request->session()->get('retry_after'),
+                'dealPromptVehicle' => fn () => $request->session()->get('deal_prompt_vehicle'),
             ],
             'vapidPublicKey' => $user ? (config('webpush.vapid.public_key') ?: null) : null,
         ];

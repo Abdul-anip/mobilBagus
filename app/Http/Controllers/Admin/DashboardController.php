@@ -9,11 +9,14 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Lead;
 use App\Models\SaleTransaction;
+use App\Models\ShowroomSetting;
 use App\Models\User;
 use App\Models\Vehicle;
-use Carbon\Carbon;
+use App\Support\PeriodMetrics;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -21,24 +24,6 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class DashboardController extends Controller
 {
     public const TRANSACTIONS_PER_PAGE = 15;
-
-    /**
-     * @var array<int, string>
-     */
-    private const ID_MONTHS = [
-        1 => 'Januari',
-        2 => 'Februari',
-        3 => 'Maret',
-        4 => 'April',
-        5 => 'Mei',
-        6 => 'Juni',
-        7 => 'Juli',
-        8 => 'Agustus',
-        9 => 'September',
-        10 => 'Oktober',
-        11 => 'November',
-        12 => 'Desember',
-    ];
 
     public function index(Request $request): Response
     {
@@ -49,7 +34,7 @@ class DashboardController extends Controller
         $canManageTransactions = $viewer->canManageTransactions();
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
 
-        [$period, $periodLabel, $periodRange] = self::resolvePeriod($request->query('period'), $tz);
+        [$period, $periodLabel, $periodRange] = PeriodMetrics::resolvePeriod($request->query('period'), $tz);
 
         $vehicleAgg = Vehicle::query()
             ->where('status', '!=', VehicleStatus::Sold->value)
@@ -68,7 +53,7 @@ class DashboardController extends Controller
 
         $txBaseQuery = SaleTransaction::query()->active();
         if ($periodRange !== null) {
-            $txBaseQuery->whereBetween('sold_at', $periodRange);
+            $txBaseQuery->whereBetween('sale_transactions.sold_at', $periodRange);
         }
 
         $txAgg = (clone $txBaseQuery)
@@ -82,6 +67,8 @@ class DashboardController extends Controller
         $paymentBreakdown = $canViewSalesSummary
             ? self::buildPaymentBreakdown(clone $txBaseQuery)
             : [];
+
+        $topSellingModels = self::buildTopSellingModels(clone $txBaseQuery);
 
         $paginator = (clone $txBaseQuery)
             ->orderByDesc('sold_at')
@@ -120,7 +107,7 @@ class DashboardController extends Controller
             ->filter(static fn (mixed $val): bool => is_string($val) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $val) === 1)
             ->map(static fn (string $val): array => [
                 'value' => $val,
-                'label' => self::formatPeriodLabel($val),
+                'label' => PeriodMetrics::formatPeriodLabel($val),
             ])
             ->values()
             ->all();
@@ -141,6 +128,7 @@ class DashboardController extends Controller
                 'totalNetMargin' => $canViewFinancialCosts ? (int) ($txAgg->total_net_margin ?? 0) : null,
             ],
             'paymentBreakdown' => $paymentBreakdown,
+            'topSellingModels' => $topSellingModels,
             'transactions' => $transactions,
             'transactionsPagination' => [
                 'currentPage' => $paginator->currentPage(),
@@ -169,7 +157,7 @@ class DashboardController extends Controller
         $canViewFinancialCosts = $viewer->canViewFinancialCosts();
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
 
-        [$period, , $periodRange] = self::resolvePeriod($request->query('period'), $tz);
+        [$period, , $periodRange] = PeriodMetrics::resolvePeriod($request->query('period'), $tz);
 
         $txQuery = SaleTransaction::query()
             ->active()
@@ -240,6 +228,99 @@ class DashboardController extends Controller
         ]);
     }
 
+    public function exportPdf(Request $request): HttpResponse
+    {
+        /** @var User $viewer */
+        $viewer = $request->user();
+        abort_unless($viewer->canViewSalesSummary(), 403);
+
+        $canViewFinancialCosts = $viewer->canViewFinancialCosts();
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+
+        [$period, $periodLabel, $periodRange] = PeriodMetrics::resolvePeriod($request->query('period'), $tz);
+
+        $txQuery = SaleTransaction::query()
+            ->active()
+            ->orderByDesc('sold_at')
+            ->orderByDesc('id');
+
+        if ($periodRange !== null) {
+            $txQuery->whereBetween('sale_transactions.sold_at', $periodRange);
+        }
+
+        $rows = [];
+        $totalRevenue = 0;
+        $totalPurchaseCost = 0;
+        $totalReconditioningCost = 0;
+        $totalNetMargin = 0;
+
+        foreach ($txQuery->cursor() as $tx) {
+            $dealPrice = (int) $tx->deal_price;
+            $purchaseCost = $tx->purchase_cost !== null ? (int) $tx->purchase_cost : null;
+            $reconditioningCost = (int) $tx->reconditioning_cost;
+            $netMargin = $tx->net_margin !== null ? (int) $tx->net_margin : null;
+
+            $totalRevenue += $dealPrice;
+            if ($purchaseCost !== null) {
+                $totalPurchaseCost += $purchaseCost;
+            }
+            $totalReconditioningCost += $reconditioningCost;
+            if ($netMargin !== null) {
+                $totalNetMargin += $netMargin;
+            }
+
+            $rows[] = [
+                'date' => $tx->sold_at?->timezone($tz)->format('Y-m-d') ?? '',
+                'vehicleLabel' => $tx->vehicle_label,
+                'buyerName' => $tx->buyer_name,
+                'paymentMethod' => $tx->payment_method instanceof PaymentMethod
+                    ? $tx->payment_method->value
+                    : (string) $tx->payment_method,
+                'leasingPartner' => $tx->leasing_partner,
+                'dealPrice' => $dealPrice,
+                'purchaseCost' => $canViewFinancialCosts ? $purchaseCost : null,
+                'reconditioningCost' => $canViewFinancialCosts ? $reconditioningCost : null,
+                'netMargin' => $canViewFinancialCosts ? $netMargin : null,
+            ];
+        }
+
+        $dateSuffix = $period ?? now($tz)->format('Y-m-d');
+        $filename = "mobilbagus-transaksi-{$dateSuffix}.pdf";
+
+        AuditLog::create([
+            'user_id' => $viewer->id,
+            'action' => 'transactions.exported_pdf',
+            'auditable_type' => SaleTransaction::class,
+            'auditable_id' => null,
+            'meta' => [
+                'filename' => $filename,
+                'row_count' => count($rows),
+                'period' => $period,
+            ],
+        ]);
+
+        $pdf = Pdf::loadView('reports.transactions-pdf', [
+            'showroom' => ShowroomSetting::current(),
+            'periodLabel' => $periodLabel,
+            'generatedAt' => now($tz)->format('d M Y, H:i'),
+            'canViewFinancialCosts' => $canViewFinancialCosts,
+            'summary' => [
+                'soldCount' => count($rows),
+                'totalRevenue' => $totalRevenue,
+                'totalPurchaseCost' => $totalPurchaseCost,
+                'totalReconditioningCost' => $totalReconditioningCost,
+                'totalNetMargin' => $totalNetMargin,
+            ],
+            'rows' => $rows,
+        ])->setPaper('a4', $canViewFinancialCosts ? 'landscape' : 'portrait');
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+        ]);
+    }
+
     /**
      * Build payment method breakdown with largest-remainder rounding so percentages always sum to 100%.
      *
@@ -261,69 +342,77 @@ class DashboardController extends Controller
             return [];
         }
 
-        $total = (int) $rows->sum('total_value');
-        $items = [];
-        $floorSum = 0;
+        $percentages = PeriodMetrics::distributePercentages(
+            $rows->map(static fn ($row): int => (int) $row->total_value)->all(),
+        );
 
-        foreach ($rows as $idx => $row) {
-            $value = (int) $row->total_value;
-            $exact = ($value / $total) * 100;
-            $floor = (int) floor($exact);
-            $floorSum += $floor;
-
-            $items[] = [
-                'idx' => $idx,
+        return $rows
+            ->values()
+            ->map(static fn ($row, int $idx): array => [
                 'name' => $row->payment_method instanceof PaymentMethod
                     ? $row->payment_method->value
                     : (string) $row->payment_method,
-                'value' => $value,
-                'pct' => $floor,
-                'remainder' => $exact - $floor,
-            ];
-        }
-
-        $remaining = 100 - $floorSum;
-        if ($remaining > 0) {
-            $byRemainder = $items;
-            usort($byRemainder, static fn (array $a, array $b): int => $b['remainder'] <=> $a['remainder'] ?: $a['idx'] <=> $b['idx']);
-
-            for ($i = 0; $i < $remaining && $i < count($byRemainder); $i++) {
-                $targetIdx = $byRemainder[$i]['idx'];
-                $items[$targetIdx]['pct']++;
-            }
-        }
-
-        return array_map(
-            static fn (array $item): array => [
-                'name' => $item['name'],
-                'value' => $item['value'],
-                'pct' => $item['pct'],
-            ],
-            $items,
-        );
+                'value' => (int) $row->total_value,
+                'pct' => $percentages[$idx] ?? 0,
+            ])
+            ->all();
     }
 
     /**
-     * @return array{0: string|null, 1: string, 2: array{0: Carbon, 1: Carbon}|null}
+     * Build Top 5 best-selling brand+model combinations paired with current READY stock count.
+     *
+     * @param  Builder<SaleTransaction>  $query
+     * @return array<int, array{brand: string, model: string, label: string, soldCount: int, readyCount: int, avgDays: int}>
      */
-    private static function resolvePeriod(mixed $rawPeriod, string $tz): array
+    private static function buildTopSellingModels(Builder $query): array
     {
-        if (! is_string($rawPeriod) || preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $rawPeriod) !== 1) {
-            return [null, 'Sepanjang Masa', null];
+        $rows = $query
+            ->join('vehicles', 'vehicles.id', '=', 'sale_transactions.vehicle_id')
+            ->select(['vehicles.brand', 'vehicles.model'])
+            ->selectRaw('COUNT(*) AS sold_count')
+            ->selectRaw('COALESCE(ROUND(AVG(sale_transactions.days_to_sell)), 0) AS avg_days')
+            ->groupBy(['vehicles.brand', 'vehicles.model'])
+            ->orderByDesc('sold_count')
+            ->orderBy('avg_days')
+            ->orderBy('vehicles.brand')
+            ->orderBy('vehicles.model')
+            ->limit(5)
+            ->get();
+
+        if ($rows->isEmpty()) {
+            return [];
         }
 
-        $start = Carbon::createFromFormat('Y-m', $rawPeriod, $tz)->startOfMonth();
-        $end = $start->copy()->endOfMonth();
+        $brands = $rows->pluck('brand')->unique()->values()->all();
 
-        return [$rawPeriod, self::formatPeriodLabel($rawPeriod), [$start, $end]];
-    }
+        $readyMap = Vehicle::query()
+            ->where('status', VehicleStatus::Ready->value)
+            ->whereIn('brand', $brands)
+            ->select(['brand', 'model'])
+            ->selectRaw('COUNT(*) AS ready_count')
+            ->groupBy(['brand', 'model'])
+            ->get()
+            ->mapWithKeys(static fn ($row): array => [
+                strtolower(trim((string) $row->brand)).'|'.strtolower(trim((string) $row->model)) => (int) $row->ready_count,
+            ]);
 
-    private static function formatPeriodLabel(string $period): string
-    {
-        [$year, $month] = explode('-', $period);
-        $monthName = self::ID_MONTHS[(int) $month] ?? $month;
+        return $rows
+            ->map(static function ($row) use ($readyMap): array {
+                $brand = trim((string) $row->brand);
+                $model = trim((string) $row->model);
+                $key = strtolower($brand).'|'.strtolower($model);
 
-        return "{$monthName} {$year}";
+                return [
+                    'brand' => $brand,
+                    'model' => $model,
+                    'label' => trim("{$brand} {$model}"),
+                    'soldCount' => (int) $row->sold_count,
+                    'readyCount' => (int) ($readyMap[$key] ?? 0),
+                    'avgDays' => (int) $row->avg_days,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     /**

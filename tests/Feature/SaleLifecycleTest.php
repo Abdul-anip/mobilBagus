@@ -97,8 +97,7 @@ class SaleLifecycleTest extends TestCase
         $this->assertSame(PaymentMethod::Cash, $transaction->payment_method);
         $this->assertNull($transaction->leasing_partner);
         $this->assertGreaterThanOrEqual(1, $transaction->days_to_sell);
-        $this->assertStringContainsString('Bapak Zulfikar', (string) $transaction->buyer_quote);
-        $this->assertStringContainsString('MOBILBAGUS', (string) $transaction->buyer_quote);
+        $this->assertNull($transaction->buyer_quote);
         $this->assertNull($transaction->voided_at);
         $this->assertNull($transaction->void_reason);
     }
@@ -913,5 +912,102 @@ class SaleLifecycleTest extends TestCase
             ->streamedContent();
 
         $this->assertStringContainsString('2026-12-31,"Toyota Innova Malam (2022)"', $csv);
+    }
+
+    public function test_dashboard_lists_top_selling_models_with_ready_stock_counts_and_excludes_voided(): void
+    {
+        $avanzaSold1 = Vehicle::factory()->sold()->create(['brand' => 'Toyota', 'model' => 'Avanza']);
+        $avanzaSold2 = Vehicle::factory()->sold()->create(['brand' => 'Toyota', 'model' => 'Avanza']);
+        $hrvSold = Vehicle::factory()->sold()->create(['brand' => 'Honda', 'model' => 'HR-V']);
+        $voidedUnit = Vehicle::factory()->create(['brand' => 'Suzuki', 'model' => 'Ertiga', 'status' => VehicleStatus::Ready]);
+
+        // 1 READY unit for Honda HR-V, 0 READY for Toyota Avanza (needs restock)
+        Vehicle::factory()->create(['brand' => 'Honda', 'model' => 'HR-V', 'status' => VehicleStatus::Ready]);
+
+        SaleTransaction::factory()->create([
+            'vehicle_id' => $avanzaSold1->id,
+            'brand' => 'Toyota',
+            'days_to_sell' => 8,
+            'sold_at' => Carbon::create(2026, 12, 10, 12, 0, 0, 'Asia/Jakarta'),
+        ]);
+        SaleTransaction::factory()->create([
+            'vehicle_id' => $avanzaSold2->id,
+            'brand' => 'Toyota',
+            'days_to_sell' => 12,
+            'sold_at' => Carbon::create(2026, 12, 14, 15, 0, 0, 'Asia/Jakarta'),
+        ]);
+        SaleTransaction::factory()->create([
+            'vehicle_id' => $hrvSold->id,
+            'brand' => 'Honda',
+            'days_to_sell' => 6,
+            'sold_at' => Carbon::create(2026, 12, 12, 10, 0, 0, 'Asia/Jakarta'),
+        ]);
+        SaleTransaction::factory()->create([
+            'vehicle_id' => $voidedUnit->id,
+            'brand' => 'Suzuki',
+            'days_to_sell' => 4,
+            'sold_at' => Carbon::create(2026, 12, 11, 10, 0, 0, 'Asia/Jakarta'),
+            'voided_at' => now(),
+            'void_reason' => 'Batal akad',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->get('/admin?period=2026-12')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('topSellingModels', 2)
+                ->where('topSellingModels.0.label', 'Toyota Avanza')
+                ->where('topSellingModels.0.soldCount', 2)
+                ->where('topSellingModels.0.readyCount', 0)
+                ->where('topSellingModels.0.avgDays', 10)
+                ->where('topSellingModels.1.label', 'Honda HR-V')
+                ->where('topSellingModels.1.soldCount', 1)
+                ->where('topSellingModels.1.readyCount', 1)
+                ->where('topSellingModels.1.avgDays', 6)
+            );
+    }
+
+    public function test_dashboard_pdf_export_downloads_valid_pdf_enforces_role_and_logs_audit(): void
+    {
+        $soldVehicle = Vehicle::factory()->sold()->create([
+            'brand' => 'Toyota',
+            'model' => 'Innova',
+            'purchase_cost' => 250_000_000,
+            'reconditioning_cost' => 3_000_000,
+        ]);
+
+        SaleTransaction::factory()->create([
+            'vehicle_id' => $soldVehicle->id,
+            'vehicle_label' => 'Toyota Innova 2.4 G (2021)',
+            'brand' => 'Toyota',
+            'buyer_name' => 'Bapak Andi',
+            'deal_price' => 285_000_000,
+            'purchase_cost' => 250_000_000,
+            'reconditioning_cost' => 3_000_000,
+            'net_margin' => 32_000_000,
+            'payment_method' => PaymentMethod::Cash,
+            'sold_at' => Carbon::create(2026, 12, 15, 14, 0, 0, 'Asia/Jakarta'),
+        ]);
+
+        // QC role is forbidden from exporting PDF
+        $qcUser = User::factory()->create(['role' => UserRole::Qc, 'is_active' => true]);
+        $this->actingAs($qcUser)
+            ->get('/admin/transactions/export-pdf')
+            ->assertForbidden();
+
+        // Owner downloads valid PDF with no-store header and audit trail entry
+        $response = $this->actingAs($this->owner)
+            ->get('/admin/transactions/export-pdf?period=2026-12');
+
+        $response->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $response->headers->get('Content-Type'));
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $this->assertStringStartsWith('%PDF-', (string) $response->getContent());
+
+        $audit = AuditLog::where('action', 'transactions.exported_pdf')->latest('id')->first();
+        $this->assertNotNull($audit);
+        $this->assertSame($this->owner->id, $audit->user_id);
+        $this->assertSame(1, $audit->meta['row_count'] ?? null);
+        $this->assertSame('2026-12', $audit->meta['period'] ?? null);
     }
 }

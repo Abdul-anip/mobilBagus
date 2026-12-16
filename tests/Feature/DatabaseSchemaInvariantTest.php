@@ -18,6 +18,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class DatabaseSchemaInvariantTest extends TestCase
@@ -191,14 +192,26 @@ class DatabaseSchemaInvariantTest extends TestCase
 
     public function test_production_seeder_creates_only_owner_and_settings_with_zero_dummy_vehicles_and_preserves_existing_password(): void
     {
+        Http::fake(['https://api.pwnedpasswords.com/*' => Http::response('', 200)]);
+
         $this->withOwnerPasswordEnv('SuperSecureOwnerPass#2026', function (): void {
             $this->seed(ProductionSeeder::class);
 
             $owner = User::firstOrFail();
             $originalHash = $owner->password;
 
-            // Re-running seeder with a different OWNER_PASSWORD must NOT reset existing owner password.
-            $this->withOwnerPasswordEnv('DifferentValidPassword#2026', function (): void {
+            // Owner edits showroom settings; re-running ProductionSeeder must NOT overwrite them.
+            $setting = ShowroomSetting::firstOrFail();
+            $setting->update([
+                'brand_name' => 'MOBILBAGUS PADANG CUSTOM',
+                'whatsapp_number' => '6281299887766',
+                'address' => 'Jl. Khatib Sulaiman No. 99, Padang',
+            ]);
+            ShowroomSetting::clearCache();
+
+            // Re-running seeder with OWNER_PASSWORD removed from env must succeed and preserve existing password.
+            $this->withOwnerPasswordEnv(null, function (): void {
+                config()->set('auth.owner.password', null);
                 $this->seed(ProductionSeeder::class);
             });
 
@@ -211,13 +224,13 @@ class DatabaseSchemaInvariantTest extends TestCase
 
             $this->assertSame(1, ShowroomSetting::count());
             $settings = ShowroomSetting::current();
-            $this->assertSame('MOBILBAGUS', $settings->brand_name);
+            $this->assertSame('MOBILBAGUS PADANG CUSTOM', $settings->brand_name);
+            $this->assertSame('6281299887766', $settings->whatsapp_number);
+            $this->assertSame('Jl. Khatib Sulaiman No. 99, Padang', $settings->address);
             $this->assertSame('@mobilbaguspadang', $settings->instagram_handle);
             $this->assertSame('@mobilbagus01', $settings->tiktok_handle);
-            $this->assertSame('Jl. Belanti Raya No. 5, Padang, Sumatera Barat', $settings->address);
             $this->assertSame('Putra', $settings->pic_name);
             $this->assertSame('0812-6718-086', $settings->whatsapp_display);
-            $this->assertSame('628126718086', $settings->whatsapp_number);
 
             $this->assertSame(0, Vehicle::count());
             $this->assertSame(0, VehiclePhoto::count());
@@ -228,9 +241,10 @@ class DatabaseSchemaInvariantTest extends TestCase
 
     public function test_production_seeder_throws_when_owner_password_blank_or_short_in_non_production(): void
     {
+        Http::fake(['https://api.pwnedpasswords.com/*' => Http::response('', 200)]);
         $this->assertFalse($this->app->isProduction());
 
-        foreach (['', 'Short11Char'] as $invalidPassword) {
+        foreach (['', 'Short11Char', 'a           '] as $invalidPassword) {
             $thrown = null;
             $this->withOwnerPasswordEnv($invalidPassword, function () use (&$thrown): void {
                 try {
@@ -246,6 +260,34 @@ class DatabaseSchemaInvariantTest extends TestCase
                 "Expected ProductionSeeder to reject OWNER_PASSWORD='{$invalidPassword}' in non-production.",
             );
         }
+    }
+
+    public function test_production_seeder_reads_cached_config_normalizes_email_and_refuses_to_promote_non_owner(): void
+    {
+        Http::fake(['https://api.pwnedpasswords.com/*' => Http::response('', 200)]);
+
+        config()->set('auth.owner.name', 'Pemilik Cached');
+        config()->set('auth.owner.email', 'Owner.Cached@MobilBagusPadang.COM');
+        config()->set('auth.owner.password', 'CachedConfigStrong#2026!');
+
+        $this->withOwnerPasswordEnv(null, function (): void {
+            $this->seed(ProductionSeeder::class);
+        });
+
+        $owner = User::where('email', 'owner.cached@mobilbaguspadang.com')->firstOrFail();
+        $this->assertSame('Pemilik Cached', $owner->name);
+        $this->assertSame(UserRole::Owner, $owner->role);
+
+        // Must refuse to promote an existing non-owner account with matching email.
+        User::factory()->create([
+            'email' => 'sales.only@mobilbaguspadang.com',
+            'role' => UserRole::Sales,
+            'is_active' => true,
+        ]);
+        config()->set('auth.owner.email', 'Sales.Only@MobilBagusPadang.COM');
+
+        $this->expectException(\RuntimeException::class);
+        $this->seed(ProductionSeeder::class);
     }
 
     /**
@@ -306,6 +348,8 @@ class DatabaseSchemaInvariantTest extends TestCase
 
     public function test_demo_seeder_populates_seed_data_idempotently(): void
     {
+        Http::fake(['https://api.pwnedpasswords.com/*' => Http::response('', 200)]);
+
         $this->withOwnerPasswordEnv('DemoSeederStrongPass#2026', function (): void {
             $this->seed(DemoSeeder::class);
             $this->seed(DemoSeeder::class);

@@ -7,6 +7,8 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use NotificationChannels\WebPush\HasPushSubscriptions;
 
 class User extends Authenticatable
@@ -67,6 +69,10 @@ class User extends Authenticatable
      */
     public function canViewFinancialCosts(): bool
     {
+        if (! (bool) ShowroomSetting::current()->enable_financial_costs) {
+            return false;
+        }
+
         return $this->role === UserRole::Owner || $this->role === UserRole::Finance;
     }
 
@@ -84,5 +90,48 @@ class User extends Authenticatable
     public function canViewSalesSummary(): bool
     {
         return in_array($this->role, [UserRole::Owner, UserRole::Finance, UserRole::Sales], true);
+    }
+
+    /**
+     * Determine whether this user can create or edit CRM leads.
+     */
+    public function canManageLeads(): bool
+    {
+        return in_array($this->role, [UserRole::Owner, UserRole::Finance, UserRole::Sales], true);
+    }
+
+    /**
+     * Determine whether this user can soft-delete CRM leads.
+     */
+    public function canDeleteLeads(): bool
+    {
+        return $this->role === UserRole::Owner || $this->role === UserRole::Finance;
+    }
+
+    /**
+     * Revoke persisted database sessions for this user when using the database session driver.
+     */
+    public function revokeDatabaseSessions(?string $exceptSessionId = null): void
+    {
+        if (config('session.driver') !== 'database') {
+            return;
+        }
+
+        $connection = config('session.connection');
+        $table = (string) config('session.table', 'sessions');
+
+        if (! Schema::connection($connection)->hasTable($table)) {
+            return;
+        }
+
+        $query = DB::connection($connection)
+            ->table($table)
+            ->where('user_id', $this->id);
+
+        if ($exceptSessionId !== null && $exceptSessionId !== '') {
+            $query->where('id', '!=', $exceptSessionId);
+        }
+
+        $query->delete();
     }
 }

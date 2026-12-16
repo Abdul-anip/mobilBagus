@@ -17,8 +17,41 @@ use Illuminate\Database\Seeder;
 
 class DemoSeeder extends Seeder
 {
+    /** @var list<string> */
+    public const DEMO_VEHICLE_CODES = [
+        'MB-2026-001', 'MB-2026-002', 'MB-2026-003', 'MB-2026-004', 'MB-2026-005',
+        'MB-2026-006', 'MB-2026-007', 'MB-2026-008', 'MB-2026-009', 'MB-2026-010',
+        'MB-2026-011', 'MB-2026-012', 'MB-2026-013',
+        'MB-2026-S01', 'MB-2026-S02', 'MB-2026-S03', 'MB-2026-S04', 'MB-2026-S05',
+    ];
+
+    /** @var list<string> */
+    public const DEMO_TRANSACTION_PHONES = [
+        '081267001122',
+        '081374229988',
+        '082170445566',
+        '085274112200',
+        '081267883311',
+    ];
+
+    /** @var list<string> */
+    public const DEMO_LEAD_PHONES = [
+        '081266112233',
+        '082288334455',
+        '081374556677',
+        '085274998811',
+        '081267990044',
+        '081275114422',
+    ];
+
     public function run(): void
     {
+        if (app()->isProduction()) {
+            throw new \RuntimeException(
+                'DemoSeeder dilarang dijalankan di environment production. Gunakan ProductionSeeder.',
+            );
+        }
+
         $this->call(ProductionSeeder::class);
 
         $vehiclesByCode = [];

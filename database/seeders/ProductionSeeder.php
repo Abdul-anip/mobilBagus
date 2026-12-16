@@ -6,35 +6,57 @@ use App\Enums\UserRole;
 use App\Models\ShowroomSetting;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 
 class ProductionSeeder extends Seeder
 {
     public function run(): void
     {
-        $name = env('OWNER_NAME');
-        $name = is_string($name) && trim($name) !== '' ? trim($name) : 'Owner MOBILBAGUS';
+        $configuredName = config('auth.owner.name');
+        $name = is_string($configuredName) && trim($configuredName) !== ''
+            ? trim($configuredName)
+            : 'Owner MOBILBAGUS';
 
-        $email = env('OWNER_EMAIL');
-        $email = is_string($email) && trim($email) !== '' ? trim($email) : 'owner@mobilbaguspadang.com';
+        $configuredEmail = config('auth.owner.email');
+        $email = is_string($configuredEmail) && trim($configuredEmail) !== ''
+            ? Str::lower(trim($configuredEmail))
+            : 'owner@mobilbaguspadang.com';
 
-        $password = env('OWNER_PASSWORD');
-        $password = is_string($password) && trim($password) !== '' ? $password : null;
-
-        if ($password === null || mb_strlen($password) < 12) {
-            throw new \RuntimeException(
-                'OWNER_PASSWORD must be configured with at least 12 characters when running ProductionSeeder.',
-            );
-        }
-
-        $existingOwner = User::query()->where('email', $email)->first();
+        $existingOwner = User::query()
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->first();
 
         if ($existingOwner) {
+            if ($existingOwner->role !== UserRole::Owner) {
+                throw new \RuntimeException(
+                    "Account {$email} already exists with role {$existingOwner->role->value} and cannot be promoted by ProductionSeeder.",
+                );
+            }
+
             $existingOwner->update([
                 'name' => $name,
-                'role' => UserRole::Owner,
-                'is_active' => true,
             ]);
         } else {
+            $rawPassword = env('OWNER_PASSWORD');
+
+            if ($rawPassword === null) {
+                $rawPassword = config('auth.owner.password');
+            }
+
+            $password = is_string($rawPassword) ? $rawPassword : '';
+            $validator = Validator::make(
+                ['password' => $password],
+                ['password' => ['required', 'string', Password::min(12)->max(72)->uncompromised()]],
+            );
+
+            if (mb_strlen(trim($password)) < 12 || $validator->fails()) {
+                throw new \RuntimeException(
+                    'OWNER_PASSWORD must be configured with at least 12 non-whitespace characters (max 72) and not appear in known data breaches when running ProductionSeeder.',
+                );
+            }
+
             User::query()->create([
                 'name' => $name,
                 'email' => $email,
@@ -44,13 +66,11 @@ class ProductionSeeder extends Seeder
             ]);
         }
 
-        $setting = ShowroomSetting::query()->orderBy('id')->first();
-        if ($setting) {
-            $setting->update(ShowroomSetting::defaults());
-        } else {
+        if (! ShowroomSetting::query()->exists()) {
             ShowroomSetting::query()->create(ShowroomSetting::defaults());
+            ShowroomSetting::clearCache();
         }
 
-        ShowroomSetting::clearCache();
+        $this->call(VehicleTemplateSeeder::class);
     }
 }

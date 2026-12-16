@@ -5,7 +5,6 @@ namespace App\Actions\Inventory;
 use App\Enums\PaymentMethod;
 use App\Enums\VehicleStatus;
 use App\Models\SaleTransaction;
-use App\Models\ShowroomSetting;
 use App\Models\Vehicle;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -56,10 +55,9 @@ class MarkVehicleSoldAction
             $normalizedName = trim((string) preg_replace('/\s+/', ' ', "{$locked->brand} {$locked->model} {$locked->variant}"));
             $vehicleLabel = "{$normalizedName} ({$locked->year})";
 
-            $brandName = ShowroomSetting::current()->brand_name;
             $buyerQuote = filled($data['buyer_quote'] ?? null)
                 ? trim((string) $data['buyer_quote'])
-                : "Terima kasih {$buyerName} atas kepercayaannya kepada {$brandName} Padang.";
+                : null;
 
             // CRITICAL INVARIANT: Never overwrite $locked->price_cash (original asking price).
             $locked->status = VehicleStatus::Sold;

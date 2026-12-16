@@ -17,6 +17,7 @@ use App\Http\Requests\UpdateVehicleRequest;
 use App\Models\Lead;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Models\VehicleTemplate;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -48,6 +49,7 @@ class InventoryController extends Controller
 
         return Inertia::render('admin/AdminInventoryPage', [
             'vehicles' => $vehicles,
+            'vehicleTemplates' => VehicleTemplate::cachedList(),
         ]);
     }
 
@@ -56,32 +58,37 @@ class InventoryController extends Controller
         /** @var User $viewer */
         $viewer = $request->user();
 
-        $vehicle->load([
-            'photos',
-            'activeTransaction',
-            'leads' => static fn ($query) => $query->latest('created_at'),
-        ]);
+        $canViewLeads = $viewer->canManageLeads();
 
-        $relatedLeads = $vehicle->leads
-            ->map(static fn (Lead $lead): array => [
-                'id' => (string) $lead->id,
-                'customerName' => $lead->customer_name,
-                'phone' => $lead->phone,
-                'vehicleId' => $lead->vehicle_id !== null ? (string) $lead->vehicle_id : null,
-                'vehicleLabel' => $lead->vehicle_label,
-                'source' => $lead->source?->value ?? (string) $lead->source,
-                'stage' => $lead->stage?->value ?? (string) $lead->stage,
-                'offerPrice' => $lead->offer_price,
-                'notes' => $lead->notes ?? '',
-                'createdAt' => $lead->created_at?->toIso8601String() ?? '',
-                'updatedAt' => $lead->updated_at?->toIso8601String() ?? '',
-            ])
-            ->values()
-            ->all();
+        $relations = ['photos', 'activeTransaction'];
+        if ($canViewLeads) {
+            $relations['leads'] = static fn ($query) => $query->latest('created_at');
+        }
+        $vehicle->load($relations);
+
+        $relatedLeads = $canViewLeads
+            ? $vehicle->leads
+                ->map(static fn (Lead $lead): array => [
+                    'id' => (string) $lead->id,
+                    'customerName' => $lead->customer_name,
+                    'phone' => $lead->phone,
+                    'vehicleId' => $lead->vehicle_id !== null ? (string) $lead->vehicle_id : null,
+                    'vehicleLabel' => $lead->vehicle_label,
+                    'source' => $lead->source?->value ?? (string) $lead->source,
+                    'stage' => $lead->stage?->value ?? (string) $lead->stage,
+                    'offerPrice' => $lead->offer_price,
+                    'notes' => $lead->notes ?? '',
+                    'createdAt' => $lead->created_at?->toIso8601String() ?? '',
+                    'updatedAt' => $lead->updated_at?->toIso8601String() ?? '',
+                ])
+                ->values()
+                ->all()
+            : [];
 
         return Inertia::render('admin/AdminVehicleDetailPage', [
             'vehicle' => AdminVehicleData::fromModel($vehicle, $viewer),
             'relatedLeads' => $relatedLeads,
+            'vehicleTemplates' => VehicleTemplate::cachedList(),
         ]);
     }
 
@@ -173,6 +180,8 @@ class InventoryController extends Controller
                 if (is_array($newFiles) && $newFiles !== []) {
                     $syncPhotos->execute($vehicle, [], $newFiles, $primaryKey);
                 }
+
+                DB::afterCommit(static fn () => VehicleTemplate::recordFromVehicle($vehicle));
             });
         });
 
@@ -212,7 +221,9 @@ class InventoryController extends Controller
             'year' => (int) $validated['year'],
             'transmission' => $validated['transmission'],
             'tax_status' => $validated['tax_status'],
-            'status' => $validated['status'],
+            'status' => $viewer->can('updateStatus', $vehicle)
+                ? $validated['status']
+                : $vehicle->status->value,
             'price_cash' => (int) $validated['price_cash'],
             'credit_min_dp' => array_key_exists('credit_min_dp', $validated)
                 ? ($validated['credit_min_dp'] !== null ? (int) $validated['credit_min_dp'] : null)
@@ -304,6 +315,8 @@ class InventoryController extends Controller
                     $primaryKey,
                 );
             }
+
+            DB::afterCommit(static fn () => VehicleTemplate::recordFromVehicle($vehicle));
         });
 
         return back()->with('success', 'Data unit diperbarui & tersinkron ke Web Pelanggan.');

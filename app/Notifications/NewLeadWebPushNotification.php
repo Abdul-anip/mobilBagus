@@ -22,7 +22,10 @@ class NewLeadWebPushNotification extends Notification implements ShouldQueue
      */
     public array $backoff = [10, 60];
 
-    public function __construct(public readonly Lead $lead) {}
+    public function __construct(
+        public readonly Lead $lead,
+        public readonly int $burstCount = 1,
+    ) {}
 
     /**
      * @return array<int, class-string>
@@ -34,6 +37,16 @@ class NewLeadWebPushNotification extends Notification implements ShouldQueue
 
     public function toWebPush(object $notifiable, object $notification): WebPushMessage
     {
+        if ($this->burstCount > 1) {
+            return (new WebPushMessage)
+                ->title("{$this->burstCount} Lead Baru Masuk — MOBILBAGUS Admin")
+                ->icon('/icons/icon-192.png')
+                ->badge('/icons/icon-192.png')
+                ->body("Terbaru: {$this->lead->customer_name} ({$this->lead->vehicle_label}). Buka CRM untuk melihat semuanya.")
+                ->data(['url' => '/admin/leads'])
+                ->tag('mobilbagus-lead-summary');
+        }
+
         $sourceLabel = $this->lead->source instanceof LeadSource
             ? $this->lead->source->value
             : (string) $this->lead->source;

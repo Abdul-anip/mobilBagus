@@ -9,20 +9,22 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 class PushSubscriptionController extends Controller
 {
     public function store(Request $request): JsonResponse
     {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->canManageLeads(), 403);
+
         $validated = $request->validate([
-            'endpoint' => ['required', 'url', 'max:1000'],
+            'endpoint' => ['required', 'url:https', 'max:1000'],
             'keys.p256dh' => ['required', 'string'],
             'keys.auth' => ['required', 'string'],
             'content_encoding' => ['nullable', 'string', 'max:32', Rule::in(['aesgcm', 'aes128gcm'])],
         ]);
-
-        /** @var User $user */
-        $user = $request->user();
 
         $user->updatePushSubscription(
             $validated['endpoint'],
@@ -52,12 +54,23 @@ class PushSubscriptionController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        abort_unless($user->canManageLeads(), 403);
 
         if (! $user->pushSubscriptions()->exists()) {
             return back()->with('error', 'Aktifkan notifikasi perangkat terlebih dahulu sebelum mengirim uji coba.');
         }
 
-        $user->notify(new TestAdminWebPushNotification);
+        if (! filled(config('webpush.vapid.public_key')) || ! filled(config('webpush.vapid.private_key'))) {
+            return back()->with('error', 'Kunci VAPID Web Push belum dikonfigurasi di server.');
+        }
+
+        try {
+            $user->notify(new TestAdminWebPushNotification);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return back()->with('error', 'Gagal mengirim notifikasi uji coba ke perangkat. Periksa koneksi atau coba aktifkan ulang.');
+        }
 
         return back()->with('success', 'Notifikasi uji coba dikirim ke perangkat Anda.');
     }

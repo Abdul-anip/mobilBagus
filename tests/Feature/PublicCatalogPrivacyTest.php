@@ -78,6 +78,9 @@ class PublicCatalogPrivacyTest extends TestCase
                     ->missing('vehicles.0.buyerPhone')
                     ->missing('vehicles.0.clickCount')
                     ->missing('vehicles.0.dealPrice')
+                    ->missing('vehicles.0.daysInShowroom')
+                    ->missing('vehicles.0.createdAt')
+                    ->missing('vehicles.0.code')
                 );
 
             $html = $response->getContent();
@@ -141,7 +144,7 @@ class PublicCatalogPrivacyTest extends TestCase
                 ->where('vehicle.creditInstallment', null)
                 ->where('vehicle.creditTenor', null)
                 ->where('vehicle.creditInsurance', null)
-                ->where('vehicle.buyerName', 'Ibu Sari Rahayu')
+                ->where('vehicle.buyerName', 'Ibu S.')
                 ->where('vehicle.buyerQuote', 'Unit sangat bersih dan transaksi di Bang Putra transparan.')
                 ->missing('vehicle.dealPrice')
                 ->missing('vehicle.buyerPhone')
@@ -149,9 +152,13 @@ class PublicCatalogPrivacyTest extends TestCase
                 ->missing('vehicle.reconditioningCost')
                 ->missing('vehicle.netMargin')
                 ->missing('vehicle.clickCount')
+                ->missing('vehicle.daysInShowroom')
+                ->missing('vehicle.createdAt')
+                ->missing('vehicle.code')
             );
 
         $html = $response->getContent();
+        $this->assertStringNotContainsString('Ibu Sari Rahayu', $html);
         $this->assertStringContainsString('<meta property="og:title" content="Honda HR-V 1.5 SE CVT (2020) — MOBILBAGUS Padang"', $html);
         $this->assertStringContainsString('<meta property="og:description" content="Unit telah terjual di MOBILBAGUS Padang.', $html);
         $this->assertStringNotContainsString('279.000.000', $html);
@@ -197,7 +204,7 @@ class PublicCatalogPrivacyTest extends TestCase
             'body_type' => BodyType::Suv,
         ]);
 
-        $response = $this->get('/mobil/toyota-rush-15-g-at-2021');
+        $response = $this->get('/mobil/toyota-rush-15-g-at-2021?utm_source=instagram&fbclid=123');
 
         $response->assertOk()
             ->assertInertia(fn (Assert $page) => $page
@@ -211,7 +218,7 @@ class PublicCatalogPrivacyTest extends TestCase
             );
 
         $html = $response->getContent();
-        $this->assertStringContainsString('<meta property="og:type" content="website"', $html);
+        $this->assertStringContainsString('<meta property="og:type" content="product"', $html);
         $this->assertStringContainsString('<meta property="og:title" content="Toyota Rush 1.5 G AT (2021) — MOBILBAGUS Padang"', $html);
         $this->assertStringContainsString('Rp228.000.000', $html);
         $this->assertStringContainsString('Matic', $html);
@@ -281,7 +288,10 @@ class PublicCatalogPrivacyTest extends TestCase
                 ->has('soldVehicles', 30)
                 ->where('soldVehicles.0.slug', $latestSlug)
                 ->where('soldVehicles.0.priceCash', null)
-                ->where('soldVehicles.0.buyerName', 'Pembeli 1')
+                ->where('soldVehicles.0.buyerName', 'Pembeli 1.')
+                ->missing('soldVehicles.0.daysInShowroom')
+                ->missing('soldVehicles.0.createdAt')
+                ->missing('soldVehicles.0.code')
                 ->missing('soldVehicles.0.purchaseCost')
                 ->missing('soldVehicles.0.reconditioningCost')
                 ->missing('soldVehicles.0.netMargin')
@@ -296,7 +306,7 @@ class PublicCatalogPrivacyTest extends TestCase
         $this->assertStringNotContainsString('081200001111', $html);
     }
 
-    public function test_vehicle_detail_increments_click_count_once_per_session_and_ignores_bot_user_agents(): void
+    public function test_vehicle_detail_records_unique_daily_ip_visit_excludes_admin_and_ignores_bots(): void
     {
         ShowroomSetting::create(ShowroomSetting::defaults());
 
@@ -320,10 +330,23 @@ class PublicCatalogPrivacyTest extends TestCase
 
         $this->assertSame(0, $vehicle->fresh()->click_count);
 
-        // Normal browser UA increments click_count exactly once per session without bumping updated_at.
         $browserUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-        $this->withHeaders(['User-Agent' => $browserUa])
+        // Logged-in admin visit must NOT increment click_count.
+        $owner = User::factory()->create(['role' => UserRole::Owner, 'is_active' => true]);
+        $this->actingAs($owner)
+            ->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
+            ->withHeaders(['User-Agent' => $browserUa])
+            ->get('/mobil/mitsubishi-xpander-ultimate-at-2020')
+            ->assertOk();
+        $this->assertSame(0, $vehicle->fresh()->click_count);
+
+        // Log out admin so subsequent requests are guest visits.
+        $this->app['auth']->logout();
+
+        // First guest visit from IP A increments click_count to 1 without bumping updated_at.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.1'])
+            ->withHeaders(['User-Agent' => $browserUa])
             ->get('/mobil/mitsubishi-xpander-ultimate-at-2020')
             ->assertOk();
 
@@ -331,20 +354,31 @@ class PublicCatalogPrivacyTest extends TestCase
         $this->assertSame(1, $afterFirst->click_count);
         $this->assertTrue($initialUpdatedAt->equalTo($afterFirst->updated_at));
 
-        // Repeat view in the same session does NOT increment click_count again.
-        $this->withHeaders(['User-Agent' => $browserUa])
+        // Repeat visit from same IP A on the same day (even with a fresh session) must NOT increment.
+        $this->flushSession();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.1'])
+            ->withHeaders(['User-Agent' => $browserUa])
             ->get('/mobil/mitsubishi-xpander-ultimate-at-2020')
             ->assertOk();
 
         $this->assertSame(1, $vehicle->fresh()->click_count);
 
-        // Fresh session increments click_count to 2.
-        $this->flushSession();
-        $this->withHeaders(['User-Agent' => $browserUa])
+        // Guest visit from a different IP B on the same day increments click_count to 2.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.2'])
+            ->withHeaders(['User-Agent' => $browserUa])
             ->get('/mobil/mitsubishi-xpander-ultimate-at-2020')
             ->assertOk();
 
         $this->assertSame(2, $vehicle->fresh()->click_count);
+
+        // Same IP A visiting on the next day increments click_count to 3.
+        $this->travel(1)->days();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.1'])
+            ->withHeaders(['User-Agent' => $browserUa])
+            ->get('/mobil/mitsubishi-xpander-ultimate-at-2020')
+            ->assertOk();
+
+        $this->assertSame(3, $vehicle->fresh()->click_count);
     }
 
     public function test_public_vehicle_data_handles_nullable_tax_empty_highlights_and_photo_fallback(): void

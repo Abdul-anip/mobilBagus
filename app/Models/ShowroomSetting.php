@@ -23,7 +23,18 @@ class ShowroomSetting extends Model
         'whatsapp_display',
         'whatsapp_number',
         'operating_hours',
+        'enable_financial_costs',
     ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'enable_financial_costs' => 'boolean',
+        ];
+    }
 
     protected static function booted(): void
     {
@@ -48,6 +59,7 @@ class ShowroomSetting extends Model
             'whatsapp_display' => '0812-6718-086',
             'whatsapp_number' => '628126718086',
             'operating_hours' => 'Senin – Minggu, 09:00 – 18:00 WIB',
+            'enable_financial_costs' => true,
         ];
     }
 

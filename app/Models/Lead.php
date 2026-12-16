@@ -8,11 +8,12 @@ use Database\Factories\LeadFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Lead extends Model
 {
     /** @use HasFactory<LeadFactory> */
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     /**
      * @var list<string>
@@ -26,6 +27,7 @@ class Lead extends Model
         'stage',
         'offer_price',
         'notes',
+        'whatsapp_consent_at',
     ];
 
     /**
@@ -45,6 +47,7 @@ class Lead extends Model
             'source' => LeadSource::class,
             'stage' => LeadStage::class,
             'offer_price' => 'integer',
+            'whatsapp_consent_at' => 'datetime',
         ];
     }
 

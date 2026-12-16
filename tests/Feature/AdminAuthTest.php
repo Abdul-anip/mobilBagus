@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\UserRole;
 use App\Models\ShowroomSetting;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -158,6 +159,7 @@ class AdminAuthTest extends TestCase
             'is_active' => true,
         ]);
 
+        // 5 failed attempts from rotating IPs must NOT lock out the owner from a clean IP (prevents 5-req DoS).
         for ($i = 1; $i <= 5; $i++) {
             $this->withServerVariables(['REMOTE_ADDR' => "10.10.0.{$i}"])
                 ->post('/admin/login', [
@@ -167,21 +169,127 @@ class AdminAuthTest extends TestCase
                 ->assertSessionHasErrors('email');
         }
 
-        // 6th attempt from a brand-new IP must still be blocked by the per-email rate limiter.
+        // Continue up to 15 distributed failures across rotating IPs.
+        for ($i = 6; $i <= 15; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => "10.10.0.{$i}"])
+                ->post('/admin/login', [
+                    'email' => $owner->email,
+                    'password' => 'WrongPassword123!',
+                ])
+                ->assertSessionHasErrors('email');
+        }
+
+        // 16th attempt from a brand-new IP must be blocked by the per-email global limiter with HTTP 429.
         $response = $this->withServerVariables(['REMOTE_ADDR' => '10.10.0.99'])
             ->post('/admin/login', [
                 'email' => $owner->email,
                 'password' => 'CorrectHorseBattery#2026',
             ]);
 
-        $response->assertSessionHasErrors('email');
-        $this->assertStringContainsString('Terlalu banyak percobaan masuk', (string) session('errors')->first('email'));
+        $response->assertStatus(429)
+            ->assertHeader('Retry-After');
         $this->assertGuest();
+    }
+
+    public function test_login_matches_email_case_insensitively_on_postgresql(): void
+    {
+        ShowroomSetting::create(ShowroomSetting::defaults());
+
+        $owner = User::factory()->create([
+            'email' => 'owner@mobilbaguspadang.com',
+            'password' => 'CorrectHorseBattery#2026',
+            'role' => UserRole::Owner,
+            'is_active' => true,
+        ]);
+
+        $this->post('/admin/login', [
+            'email' => 'Owner@MobilBagusPadang.COM',
+            'password' => 'CorrectHorseBattery#2026',
+        ])->assertRedirect('/admin');
+
+        $this->assertAuthenticatedAs($owner);
+    }
+
+    public function test_login_exponential_backoff_returns_true_retry_after_and_does_not_block_legitimate_relogins(): void
+    {
+        ShowroomSetting::create(ShowroomSetting::defaults());
+
+        $owner = User::factory()->create([
+            'email' => 'backoff@mobilbaguspadang.com',
+            'password' => 'CorrectHorseBattery#2026',
+            'role' => UserRole::Owner,
+            'is_active' => true,
+        ]);
+
+        try {
+            Carbon::setTestNow('2026-12-16 10:00:00');
+
+            // 4 failed attempts + 1 valid login + logout + valid re-login on the same IP must succeed.
+            for ($i = 1; $i <= 4; $i++) {
+                $this->post('/admin/login', [
+                    'email' => $owner->email,
+                    'password' => 'WrongPassword123!',
+                ])->assertSessionHasErrors('email');
+            }
+
+            $this->post('/admin/login', [
+                'email' => $owner->email,
+                'password' => 'CorrectHorseBattery#2026',
+            ])->assertRedirect('/admin');
+
+            $this->post('/admin/logout')->assertRedirect('/admin/login');
+
+            $this->post('/admin/login', [
+                'email' => $owner->email,
+                'password' => 'CorrectHorseBattery#2026',
+            ])->assertRedirect('/admin');
+
+            $this->post('/admin/logout')->assertRedirect('/admin/login');
+
+            // Strike 1: 5 failures trigger ~60s lockout.
+            for ($i = 1; $i <= 5; $i++) {
+                $this->withHeaders(['X-Inertia' => 'true'])
+                    ->post('/admin/login', [
+                        'email' => $owner->email,
+                        'password' => 'WrongPassword123!',
+                    ])->assertSessionHasErrors('email');
+            }
+
+            $strike1 = $this->withHeaders(['X-Inertia' => 'true'])
+                ->post('/admin/login', [
+                    'email' => $owner->email,
+                    'password' => 'WrongPassword123!',
+                ]);
+            $strike1->assertStatus(303)->assertSessionHas('retry_after');
+            $this->assertLessThanOrEqual(60, (int) session('retry_after'));
+
+            // Advance past 60s window; Strike 2 (5 more failures) must return ~120s retry_after (> 60s).
+            Carbon::setTestNow('2026-12-16 10:01:05');
+
+            for ($i = 1; $i <= 5; $i++) {
+                $this->withHeaders(['X-Inertia' => 'true'])
+                    ->post('/admin/login', [
+                        'email' => $owner->email,
+                        'password' => 'WrongPassword123!',
+                    ])->assertSessionHasErrors('email');
+            }
+
+            $strike2 = $this->withHeaders(['X-Inertia' => 'true'])
+                ->post('/admin/login', [
+                    'email' => $owner->email,
+                    'password' => 'WrongPassword123!',
+                ]);
+            $strike2->assertStatus(303)->assertSessionHas('retry_after');
+            $this->assertGreaterThan(60, (int) session('retry_after'));
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_owner_can_update_password_revokes_other_sessions_and_enforces_min_12_and_throttle(): void
     {
         Http::fake(['https://api.pwnedpasswords.com/*' => Http::response('', 200)]);
+        config()->set('session.driver', 'database');
 
         $owner = User::factory()->create([
             'password' => 'OldSecretPass#2026',
@@ -298,9 +406,42 @@ class AdminAuthTest extends TestCase
         ]);
     }
 
+    public function test_password_update_safe_on_non_database_session_driver_and_auth_session_rejects_stale_hash(): void
+    {
+        Http::fake(['https://api.pwnedpasswords.com/*' => Http::response('', 200)]);
+        config()->set('session.driver', 'array');
+        config()->set('session.table', 'non_existent_sessions_table');
+
+        $owner = User::factory()->create([
+            'password' => 'OldSecretPass#2026',
+            'role' => UserRole::Owner,
+            'is_active' => true,
+        ]);
+
+        // Updating password under non-database session driver with missing table must NOT throw QueryException.
+        $this->actingAs($owner)
+            ->from('/admin')
+            ->put('/admin/password', [
+                'current_password' => 'OldSecretPass#2026',
+                'password' => 'FreshStrongPass#2026!',
+                'password_confirmation' => 'FreshStrongPass#2026!',
+            ])
+            ->assertRedirect('/admin')
+            ->assertSessionHas('success');
+
+        // A stale session holding the old password_hash_web must be rejected by AuthenticateSession middleware.
+        $staleHash = Hash::make('OldSecretPass#2026');
+        $this->actingAs($owner->fresh())
+            ->withSession(['password_hash_web' => $staleHash])
+            ->get('/admin')
+            ->assertRedirect('/admin/login');
+        $this->assertGuest();
+    }
+
     public function test_artisan_command_resets_owner_password_enforces_min_12_and_revokes_sessions(): void
     {
         Http::fake(['https://api.pwnedpasswords.com/*' => Http::response('', 200)]);
+        config()->set('session.driver', 'database');
 
         $owner = User::factory()->inactive()->create([
             'email' => 'owner@mobilbaguspadang.com',
@@ -319,17 +460,24 @@ class AdminAuthTest extends TestCase
         ]);
 
         $this->artisan('showroom:reset-owner-password', [
-            'email' => $owner->email,
+            'email' => 'Owner@MobilBagusPadang.COM',
             '--password' => 'NewStrongSecret#2026!',
-        ])->assertSuccessful();
+            '--activate' => true,
+        ])
+            ->expectsOutputToContain('Peringatan: Opsi --password')
+            ->assertSuccessful();
 
         $freshOwner = $owner->fresh();
         $this->assertTrue(Hash::check('NewStrongSecret#2026!', $freshOwner->password));
         $this->assertTrue($freshOwner->is_active);
         $this->assertNull($freshOwner->remember_token);
         $this->assertDatabaseMissing('sessions', ['id' => 'cli-revoked-session-id']);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'owner.password_reset',
+            'auditable_id' => $owner->id,
+        ]);
 
-        // Omitting email resets the first owner interactively via prompt.
+        // Omitting email resets the active owner interactively via prompt.
         $this->artisan('showroom:reset-owner-password')
             ->expectsQuestion('Masukkan kata sandi baru (minimal 12 karakter)', 'InteractiveStrong#2026!')
             ->assertSuccessful();
@@ -346,6 +494,59 @@ class AdminAuthTest extends TestCase
             'email' => 'missing@mobilbaguspadang.com',
             '--password' => 'ValidPassStrong#2026!',
         ])->assertFailed();
+    }
+
+    public function test_artisan_reset_owner_password_rejects_non_owner_inactive_without_flag_and_whitespace_password(): void
+    {
+        Http::fake(['https://api.pwnedpasswords.com/*' => Http::response('', 200)]);
+
+        $sales = User::factory()->create([
+            'email' => 'sales@mobilbaguspadang.com',
+            'password' => 'SalesOldPass#2026!',
+            'role' => UserRole::Sales,
+            'is_active' => true,
+        ]);
+
+        // Must refuse to reset a non-owner account even when email is explicitly provided.
+        $this->artisan('showroom:reset-owner-password', [
+            'email' => $sales->email,
+            '--password' => 'AttemptedReset#2026!',
+        ])->assertFailed();
+        $this->assertTrue(Hash::check('SalesOldPass#2026!', $sales->fresh()->password));
+
+        $inactiveOwner = User::factory()->inactive()->create([
+            'email' => 'inactive-owner@mobilbaguspadang.com',
+            'password' => 'InactiveOldPass#2026!',
+            'role' => UserRole::Owner,
+        ]);
+
+        // Inactive owner without --activate must not be silently reactivated when declining confirmation.
+        $this->artisan('showroom:reset-owner-password', [
+            'email' => $inactiveOwner->email,
+            '--password' => 'ShouldNotApply#2026!',
+        ])
+            ->expectsConfirmation("Akun owner {$inactiveOwner->email} saat ini nonaktif. Aktifkan kembali akun ini?", 'no')
+            ->assertFailed();
+        $this->assertFalse($inactiveOwner->fresh()->is_active);
+        $this->assertTrue(Hash::check('InactiveOldPass#2026!', $inactiveOwner->fresh()->password));
+
+        // Active owner must be chosen over an earlier inactive owner when email is omitted, and 12 spaces rejected.
+        $activeOwner = User::factory()->create([
+            'email' => 'active-owner@mobilbaguspadang.com',
+            'password' => 'ActiveOldPass#2026!',
+            'role' => UserRole::Owner,
+            'is_active' => true,
+        ]);
+
+        $this->artisan('showroom:reset-owner-password', [
+            '--password' => '            ',
+        ])->assertFailed();
+
+        $this->artisan('showroom:reset-owner-password')
+            ->expectsQuestion('Masukkan kata sandi baru (minimal 12 karakter)', 'SelectedActive#2026!')
+            ->assertSuccessful();
+        $this->assertTrue(Hash::check('SelectedActive#2026!', $activeOwner->fresh()->password));
+        $this->assertFalse($inactiveOwner->fresh()->is_active);
     }
 
     public function test_inertia_login_throttle_redirects_cleanly_with_retry_after_instead_of_raw_429_modal(): void

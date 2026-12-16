@@ -114,4 +114,21 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Initial Showroom Owner Provisioning
+    |--------------------------------------------------------------------------
+    |
+    | Cached configuration values used by ProductionSeeder so seeding remains
+    | safe when `php artisan config:cache` is active. Remove OWNER_PASSWORD
+    | from `.env` after initial provisioning.
+    |
+    */
+
+    'owner' => [
+        'name' => env('OWNER_NAME', 'Owner MOBILBAGUS'),
+        'email' => env('OWNER_EMAIL', 'owner@mobilbaguspadang.com'),
+        'password' => env('OWNER_PASSWORD'),
+    ],
+
 ];
